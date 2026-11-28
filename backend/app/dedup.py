@@ -15,6 +15,7 @@ from PIL import Image
 
 from .database import db_session
 from .media_utils import HASHABLE_PHOTO_EXTENSIONS, open_image_preview
+from .safety import is_unsafe_local_path
 from .scanner import TaskProgress
 
 logger = logging.getLogger(__name__)
@@ -27,6 +28,9 @@ STEM_CLEAN_RE = re.compile(r"(?:\s*\(\d+\)|[-_\s](?:copy|edited|edit|dup|duplica
 
 def _compute_partial_hash(path: str, size: int) -> Optional[str]:
     try:
+        # 🛡️ Sentinel: Block UNC/device paths, symlinks, and NTFS junctions before opening indexed files
+        if is_unsafe_local_path(path):
+            return None
         h = hashlib.blake2b(digest_size=16)
         with open(path, "rb") as f:
             if size <= CHUNK_SIZE * 3:
@@ -45,6 +49,8 @@ def _compute_partial_hash(path: str, size: int) -> Optional[str]:
 
 def _compute_sha256(path: str) -> Optional[str]:
     try:
+        if is_unsafe_local_path(path):
+            return None
         h = hashlib.sha256()
         with open(path, "rb") as f:
             while chunk := f.read(1024 * 1024):
@@ -56,6 +62,8 @@ def _compute_sha256(path: str) -> Optional[str]:
 
 def _compute_visual_hashes(path: str, ext: str = "") -> tuple[Optional[str], Optional[str], Optional[int], Optional[int]]:
     try:
+        if is_unsafe_local_path(path):
+            return None, None, None, None
         with open_image_preview(path, ext=ext, grayscale_draft=(256, 256)) as img:
             w, h = img.size
             gray = img if img.mode == "L" else img.convert("L")

@@ -371,7 +371,7 @@ def list_groups(
     folder: Optional[str] = None,
     ext: Optional[str] = None,
     search: Optional[str] = None,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=100000),
     page_size: int = Query(25, ge=1, le=100),
 ) -> dict:
     sort_map = {
@@ -580,7 +580,7 @@ def list_files(
     media_type: Optional[str] = None,
     status: str = Query("active", pattern="^(active|quarantined|trashed|all)$"),
     search: Optional[str] = None,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=100000),
     page_size: int = Query(50, ge=1, le=200),
 ) -> dict:
     sort_col = {"folder": "folder", "ext": "ext", "size": "size", "mtime": "mtime", "filename": "filename"}[sort_by]

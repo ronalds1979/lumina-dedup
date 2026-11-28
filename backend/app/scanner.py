@@ -53,21 +53,37 @@ def _is_system_root(resolved: Path) -> bool:
 
 def validate_scan_root(raw_path: str) -> str:
     """Validate a user-supplied scan root against UNC leaks, reparse traversal, and protected dirs."""
-    # 🛡️ Sentinel: Block UNC/device paths before os.path/stat calls to prevent SMB Net-NTLM leaks
+    # 🛡️ Sentinel: Normalize slashes before checking UNC/device prefixes and walk full lineage for junctions/symlinks
     p = (raw_path or "").strip()
-    if not p or p.startswith(("\\\\", "//")):
+    if not p or "\x00" in p:
+        raise ValueError(f"Network or device paths are not allowed: {raw_path}")
+    normalized = p.replace("/", "\\")
+    if normalized.startswith(("\\\\", "\\??\\")):
         raise ValueError(f"Network or device paths are not allowed: {raw_path}")
     if os.name == "nt" and len(p) == 2 and p[0].isalpha() and p[1] == ":":
         p = p + "\\"
-    if os.path.islink(p):
-        raise ValueError(f"Symlink scan roots are not allowed: {raw_path}")
+    reparse_attr = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    is_junction = getattr(os.path, "isjunction", None)
     try:
         lst = os.lstat(p)
     except OSError as exc:
         raise ValueError(f"Invalid scan directory: {raw_path}") from exc
-    reparse_attr = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-    if stat.S_ISLNK(lst.st_mode) or (reparse_attr and (getattr(lst, "st_file_attributes", 0) & reparse_attr)):
-        raise ValueError(f"Reparse-point scan roots are not allowed: {raw_path}")
+    curr = p if (os.name == "nt" and len(p) == 3 and p[1:3] == ":\\") else os.path.abspath(p)
+    visited: set[str] = set()
+    while curr and curr not in visited:
+        visited.add(curr)
+        if os.path.islink(curr) or (callable(is_junction) and is_junction(curr)):
+            raise ValueError(f"Symlink or reparse-point scan roots are not allowed: {raw_path}")
+        try:
+            cur_lst = lst if curr == p else os.lstat(curr)
+            if stat.S_ISLNK(cur_lst.st_mode) or (reparse_attr and (getattr(cur_lst, "st_file_attributes", 0) & reparse_attr)):
+                raise ValueError(f"Reparse-point scan roots are not allowed: {raw_path}")
+        except OSError:
+            pass
+        parent = os.path.dirname(curr)
+        if parent == curr:
+            break
+        curr = parent
     resolved = Path(p).resolve()
     if not resolved.is_dir():
         raise ValueError(f"Non-directory paths are not allowed: {raw_path}")

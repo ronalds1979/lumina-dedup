@@ -22,3 +22,9 @@
 **Vulnerability:** `safety.py` (`execute_safe_removal`, `restore_quarantined_files`) and `main.py` (`/api/media/{file_id}/thumb`, `/api/media/{file_id}/raw`) used `os.path.islink()` alone without checking NTFS junctions/reparse points across the path lineage or blocking UNC paths before `os.path.exists()`.
 **Learning:** `os.path.islink()` returns `False` for Windows NTFS directory junctions and parent-folder reparse points, allowing quarantined/restored or served paths to traverse outside intended directories if a path or ancestor folder is replaced by a junction.
 **Prevention:** Use a unified `is_unsafe_local_path()` guard checking UNC/device prefixes first and walking the full path lineage for `islink`, `isjunction`, and `FILE_ATTRIBUTE_REPARSE_POINT`.
+
+
+## 2026-11-29 - NTFS Junction Exfiltration in Gemini/Dedup Pipelines & Mixed-Slash UNC Scan Roots
+**Vulnerability:** `gemini_ai.py` (`_encode_image_b64`, `_encode_image_bytes`) checked `os.path.islink()` alone before sending local file bytes to the external Gemini API, `dedup.py` hashed paths without `is_unsafe_local_path()`, and `validate_scan_root()` checked raw `startswith(("\\\\", "//"))` and leaf `os.lstat()` without normalizing slashes or walking ancestor junctions.
+**Learning:** On Windows, mixed-slash UNC paths (`/\host\share`) normalize to SMB shares inside `os.lstat()`, parent-folder NTFS junctions bypass leaf `os.lstat()` checks on child directories, and `os.path.islink()` misses NTFS junctions when reading files for external AI API calls.
+**Prevention:** Normalize slashes before UNC/device prefix checks, walk full ancestor lineages in `validate_scan_root()`, and gate all file reads in `gemini_ai.py` and `dedup.py` with `is_unsafe_local_path()`.

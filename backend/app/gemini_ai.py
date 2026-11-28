@@ -15,6 +15,7 @@ from google.genai import types
 from .config import get_gemini_api_key
 from .database import db_session
 from .media_utils import MAX_PREVIEW_BYTES
+from .safety import is_unsafe_local_path
 from .scanner import TaskProgress
 
 logger = logging.getLogger(__name__)
@@ -50,8 +51,8 @@ def _get_client() -> genai.Client:
 
 def _encode_image_b64(path: str, max_dim: int = 768) -> Optional[str]:
     try:
-        # 🛡️ Sentinel: Reject symlinks and oversized images before decoding for Gemini analysis
-        if os.path.islink(path) or os.path.getsize(path) > MAX_PREVIEW_BYTES:
+        # 🛡️ Sentinel: Block UNC paths, symlinks, and NTFS junctions across lineage before reading for external Gemini API calls
+        if is_unsafe_local_path(path) or os.path.getsize(path) > MAX_PREVIEW_BYTES:
             return None
         with Image.open(path) as img:
             rgb = img.convert("RGB")
@@ -65,7 +66,7 @@ def _encode_image_b64(path: str, max_dim: int = 768) -> Optional[str]:
 
 def _encode_image_bytes(path: str, max_dim: int = 512) -> Optional[bytes]:
     try:
-        if os.path.islink(path) or os.path.getsize(path) > MAX_PREVIEW_BYTES:
+        if is_unsafe_local_path(path) or os.path.getsize(path) > MAX_PREVIEW_BYTES:
             return None
         with Image.open(path) as img:
             rgb = img.convert("RGB")
@@ -111,7 +112,11 @@ def analyze_duplicate_group(
 
     for m in members:
         fid = m["id"]
-        if m["ext"] in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"} and os.path.exists(m["path"]):
+        if (
+            m["ext"] in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
+            and not is_unsafe_local_path(m["path"])
+            and os.path.exists(m["path"])
+        ):
             b64 = _encode_image_b64(m["path"])
             if b64:
                 valid_ids.append(fid)

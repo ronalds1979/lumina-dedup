@@ -212,6 +212,37 @@ class TestNestedJunctionAndSemanticLimitSecurity(unittest.TestCase):
             self.assertEqual(dedup.dedup_progress.phase, "error")
             self.assertNotIn("internal db path leak", dedup.dedup_progress.error or "")
 
+    def test_scan_root_and_gemini_dedup_block_mixed_unc_and_junction_paths(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+        from app import dedup, gemini_ai
+
+        for mixed_unc in (r"/\attacker.example\share", r"\/attacker.example\share", r"\??\C:\Windows"):
+            with patch("app.scanner.os.lstat", side_effect=AssertionError("lstat must not run on mixed UNC/device paths")):
+                with self.assertRaises(ValueError):
+                    validate_scan_root(mixed_unc)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            parent_junction = os.path.join(tmpdir, "junction_parent")
+            child_scan_dir = os.path.join(parent_junction, "photos")
+            os.makedirs(child_scan_dir)
+            reparse_stat = type("S", (), {"st_mode": 0o040755, "st_file_attributes": 0x400})()
+            normal_stat = type("S", (), {"st_mode": 0o040755, "st_file_attributes": 0x10})()
+            with patch("app.scanner.stat.FILE_ATTRIBUTE_REPARSE_POINT", 0x400, create=True), patch(
+                "app.scanner.os.lstat",
+                side_effect=lambda p: reparse_stat if os.path.abspath(p) == os.path.abspath(parent_junction) else normal_stat,
+            ):
+                with self.assertRaises(ValueError):
+                    validate_scan_root(child_scan_dir)
+
+        for unc_media in (r"\\attacker.example\share\secret.jpg", "//attacker.example/share/secret.jpg"):
+            self.assertIsNone(gemini_ai._encode_image_b64(unc_media))
+            self.assertIsNone(gemini_ai._encode_image_bytes(unc_media))
+            self.assertIsNone(dedup._compute_partial_hash(unc_media, 1024))
+            self.assertIsNone(dedup._compute_sha256(unc_media))
+            self.assertEqual(dedup._compute_visual_hashes(unc_media, ".jpg"), (None, None, None, None))
+
 
 if __name__ == "__main__":
     unittest.main()
