@@ -22,20 +22,21 @@ def is_unsafe_local_path(path: str) -> bool:
     normalized = path.replace("/", "\\")
     if normalized.startswith(("\\\\", "\\??\\")):
         return True
-    is_junction = getattr(os.path, "isjunction", None)
+    # ⚡ Bolt: Collapse 3 syscalls per directory segment (islink + isjunction + lstat) into a single
+    # os.lstat() check covering both POSIX symlinks (S_ISLNK) and Windows junctions/reparse points.
     reparse_attr = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
     curr = os.path.abspath(path)
     visited: set[str] = set()
     while curr and curr not in visited:
         visited.add(curr)
-        if os.path.islink(curr) or (callable(is_junction) and is_junction(curr)):
-            return True
-        if reparse_attr:
-            try:
-                if getattr(os.lstat(curr), "st_file_attributes", 0) & reparse_attr:
-                    return True
-            except OSError:
-                pass
+        try:
+            lst = os.lstat(curr)
+            if stat.S_ISLNK(getattr(lst, "st_mode", 0)) or (
+                reparse_attr and (getattr(lst, "st_file_attributes", 0) & reparse_attr)
+            ):
+                return True
+        except OSError:
+            pass
         parent = os.path.dirname(curr)
         if parent == curr:
             break

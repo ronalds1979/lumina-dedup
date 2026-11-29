@@ -63,7 +63,6 @@ def validate_scan_root(raw_path: str) -> str:
     if os.name == "nt" and len(p) == 2 and p[0].isalpha() and p[1] == ":":
         p = p + "\\"
     reparse_attr = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-    is_junction = getattr(os.path, "isjunction", None)
     try:
         lst = os.lstat(p)
     except OSError as exc:
@@ -72,11 +71,12 @@ def validate_scan_root(raw_path: str) -> str:
     visited: set[str] = set()
     while curr and curr not in visited:
         visited.add(curr)
-        if os.path.islink(curr) or (callable(is_junction) and is_junction(curr)):
-            raise ValueError(f"Symlink or reparse-point scan roots are not allowed: {raw_path}")
         try:
+            # ⚡ Bolt: Reuse single os.lstat() per directory level instead of islink + isjunction + lstat
             cur_lst = lst if curr == p else os.lstat(curr)
-            if stat.S_ISLNK(cur_lst.st_mode) or (reparse_attr and (getattr(cur_lst, "st_file_attributes", 0) & reparse_attr)):
+            if stat.S_ISLNK(getattr(cur_lst, "st_mode", 0)) or (
+                reparse_attr and (getattr(cur_lst, "st_file_attributes", 0) & reparse_attr)
+            ):
                 raise ValueError(f"Reparse-point scan roots are not allowed: {raw_path}")
         except OSError:
             pass
@@ -151,16 +151,16 @@ def _extract_image_meta(path: str) -> tuple[Optional[int], Optional[int], Option
 
 def _is_reparse_dir(path: str) -> bool:
     """Detect Windows NTFS junctions and reparse points that DirEntry.is_dir(follow_symlinks=False) treats as dirs."""
-    is_junction = getattr(os.path, "isjunction", None)
-    if os.path.islink(path) or (callable(is_junction) and is_junction(path)):
-        return True
+    # ⚡ Bolt: Check S_ISLNK and FILE_ATTRIBUTE_REPARSE_POINT via a single os.lstat() instead of 3 syscalls
     reparse_attr = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-    if reparse_attr:
-        try:
-            return bool(getattr(os.lstat(path), "st_file_attributes", 0) & reparse_attr)
-        except OSError:
-            return True
-    return False
+    try:
+        lst = os.lstat(path)
+    except OSError:
+        return True
+    return bool(
+        stat.S_ISLNK(getattr(lst, "st_mode", 0))
+        or (reparse_attr and (getattr(lst, "st_file_attributes", 0) & reparse_attr))
+    )
 
 
 def _walk_media(root_path: str):
