@@ -429,24 +429,24 @@ export default function App() {
         <div className="flex items-center gap-2.5">
           <button
             onClick={() => setScanOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition shadow-sm"
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
           >
-            <FolderPlus className="h-4 w-4" /> Scan Folders
+            <FolderPlus className="h-4 w-4" aria-hidden="true" /> Scan Folders
           </button>
 
           <button
             onClick={() => setQuarantineOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition"
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
-            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
             Quarantine ({stats?.quarantined.cnt || 0})
           </button>
 
           <button
             onClick={() => setCopilotOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 transition"
+            className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
-            <Bot className="h-4 w-4 text-amber-400" /> Gemini Copilot
+            <Bot className="h-4 w-4 text-amber-400" aria-hidden="true" /> Gemini Copilot
           </button>
 
           <button
@@ -859,18 +859,23 @@ export default function App() {
                 <a
                   href={api.exportCsvUrl('groups', tab)}
                   download
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   title="Download CSV audit report of duplicate groups"
                 >
-                  <Download className="h-3.5 w-3.5 text-zinc-400" /> Export CSV
+                  <Download className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" /> Export CSV
                 </a>
 
                 <button
                   onClick={handleBatchGemini}
                   disabled={batchAiLoading}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 border border-amber-400/30 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50 transition"
+                  aria-busy={batchAiLoading}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 border border-amber-400/30 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50 disabled:cursor-not-allowed transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 >
-                  <Wand2 className="h-3.5 w-3.5 text-amber-400" />
+                  {batchAiLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-300" aria-hidden="true" />
+                  ) : (
+                    <Wand2 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  )}
                   {batchAiLoading ? 'Gemini Analyzing...' : 'Gemini Batch Judge (Top 5)'}
                 </button>
               </div>
