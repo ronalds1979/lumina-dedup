@@ -102,7 +102,7 @@ def execute_safe_removal(
             if is_unsafe_local_path(orig):
                 errors.append({"file_id": fid, "path": orig, "error": "Refusing to remove unsafe or reparse-point path"})
                 continue
-            if not os.path.exists(orig):
+            if not os.path.isfile(orig):
                 errors.append({"file_id": fid, "path": orig, "error": "File not found on disk"})
                 continue
 
@@ -188,11 +188,15 @@ def restore_quarantined_files(file_ids: Optional[list[int]] = None, batch_id: Op
             fid = r["id"]
             orig = r["path"]
             qpath = r["quarantine_path"]
-            if not qpath or not os.path.exists(qpath):
+            if not qpath:
                 errors.append({"file_id": fid, "path": orig, "error": "Quarantined file missing"})
                 continue
+            # 🛡️ Sentinel: Check UNC/reparse safety before os.path.isfile so tampered quarantine paths cannot trigger SMB leaks or follow junctions
             if is_unsafe_local_path(qpath) or is_unsafe_local_path(orig):
                 errors.append({"file_id": fid, "path": orig, "error": "Refusing to restore unsafe or reparse-point path"})
+                continue
+            if not os.path.isfile(qpath):
+                errors.append({"file_id": fid, "path": orig, "error": "Quarantined file missing"})
                 continue
             if os.path.lexists(orig):
                 errors.append({"file_id": fid, "path": orig, "error": "Refusing to overwrite existing destination file"})

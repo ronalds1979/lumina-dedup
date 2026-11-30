@@ -28,3 +28,9 @@
 **Vulnerability:** `gemini_ai.py` (`_encode_image_b64`, `_encode_image_bytes`) checked `os.path.islink()` alone before sending local file bytes to the external Gemini API, `dedup.py` hashed paths without `is_unsafe_local_path()`, and `validate_scan_root()` checked raw `startswith(("\\\\", "//"))` and leaf `os.lstat()` without normalizing slashes or walking ancestor junctions.
 **Learning:** On Windows, mixed-slash UNC paths (`/\host\share`) normalize to SMB shares inside `os.lstat()`, parent-folder NTFS junctions bypass leaf `os.lstat()` checks on child directories, and `os.path.islink()` misses NTFS junctions when reading files for external AI API calls.
 **Prevention:** Normalize slashes before UNC/device prefix checks, walk full ancestor lineages in `validate_scan_root()`, and gate all file reads in `gemini_ai.py` and `dedup.py` with `is_unsafe_local_path()`.
+
+
+## 2026-11-29 - Pre-Validation os.path.exists() UNC Leak in Restore & Media Extension Gap
+**Vulnerability:** `restore_quarantined_files()` (`safety.py`) called `os.path.exists(qpath)` before `is_unsafe_local_path(qpath)`, and `/api/media/{file_id}/raw` and `/thumb` (`main.py`) checked `os.path.exists()` without verifying `ALL_MEDIA_EXTENSIONS`, `os.path.isfile()`, or `is_unsafe_local_path()` on cached thumbnails.
+**Learning:** Calling `os.path.exists()` before `is_unsafe_local_path()` triggers outbound Windows SMB connections on UNC paths and follows junctions/symlinks, while serving raw paths without an extension allowlist exposes non-media files if DB rows are tampered with.
+**Prevention:** Always run `is_unsafe_local_path()` before `os.path.isfile()`, enforce `ALL_MEDIA_EXTENSIONS` in `_resolve_safe_media_path()`, and check `is_unsafe_local_path()` on cached thumbnail paths.

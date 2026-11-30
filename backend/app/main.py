@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from . import dedup as dedup_mod
 from . import gemini_ai as gemini_mod
 from . import scanner as scanner_mod
-from .config import THUMB_DIR, get_gemini_api_key, save_gemini_api_key
+from .config import ALL_MEDIA_EXTENSIONS, THUMB_DIR, get_gemini_api_key, save_gemini_api_key
 from .database import db_session, init_db
 from .dedup import (
     apply_auto_select_rule,
@@ -632,6 +632,19 @@ def list_files(
 
 # ---------- Media Thumbnails & Full Preview ----------
 
+def _resolve_safe_media_path(row) -> str:
+    actual_path = row["quarantine_path"] if row["status"] == "quarantined" and row["quarantine_path"] else row["path"]
+    # 🛡️ Sentinel: Gate media serving on UNC/reparse lineage check, allowed media extension, and regular-file check
+    if (
+        not actual_path
+        or is_unsafe_local_path(actual_path)
+        or os.path.splitext(actual_path)[1].lower() not in ALL_MEDIA_EXTENSIONS
+        or not os.path.isfile(actual_path)
+    ):
+        raise HTTPException(status_code=404, detail="Media missing on disk")
+    return actual_path
+
+
 @app.get("/api/media/{file_id}/thumb")
 def get_thumbnail(file_id: int):
     with db_session() as conn:
@@ -639,18 +652,17 @@ def get_thumbnail(file_id: int):
     if not row:
         raise HTTPException(status_code=404, detail="File not found")
 
-    actual_path = row["quarantine_path"] if row["status"] == "quarantined" and row["quarantine_path"] else row["path"]
-    if not actual_path or is_unsafe_local_path(actual_path) or not os.path.exists(actual_path):
-        raise HTTPException(status_code=404, detail="Media missing on disk")
+    actual_path = _resolve_safe_media_path(row)
 
     thumb_path = THUMB_DIR / f"{file_id}.jpg"
+    thumb_path_str = str(thumb_path)
     thumb_headers = {
         "X-Content-Type-Options": "nosniff",
         # ⚡ Bolt: Allow browser caching of per-file_id thumbnails across pagination & tab switches
         "Cache-Control": "private, max-age=86400",
     }
-    if thumb_path.exists():
-        return FileResponse(str(thumb_path), media_type="image/jpeg", headers=thumb_headers)
+    if not is_unsafe_local_path(thumb_path_str) and os.path.isfile(thumb_path_str):
+        return FileResponse(thumb_path_str, media_type="image/jpeg", headers=thumb_headers)
 
     if row["media_type"] == "photo":
         try:
@@ -661,7 +673,8 @@ def get_thumbnail(file_id: int):
                 buf = io.BytesIO()
                 rgb.save(buf, format="JPEG", quality=80)
                 data = buf.getvalue()
-                thumb_path.write_bytes(data)
+                if not is_unsafe_local_path(thumb_path_str):
+                    thumb_path.write_bytes(data)
                 return Response(content=data, media_type="image/jpeg", headers=thumb_headers)
         except Exception:
             pass
@@ -685,9 +698,7 @@ def get_raw_media(file_id: int):
         row = conn.execute("SELECT path, quarantine_path, status FROM media_files WHERE id = ?", (file_id,)).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="File not found")
-    actual_path = row["quarantine_path"] if row["status"] == "quarantined" and row["quarantine_path"] else row["path"]
-    if not actual_path or is_unsafe_local_path(actual_path) or not os.path.exists(actual_path):
-        raise HTTPException(status_code=404, detail="Media missing on disk")
+    actual_path = _resolve_safe_media_path(row)
     return FileResponse(actual_path, headers={"X-Content-Type-Options": "nosniff"})
 
 

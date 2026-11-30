@@ -243,6 +243,47 @@ class TestNestedJunctionAndSemanticLimitSecurity(unittest.TestCase):
             self.assertIsNone(dedup._compute_sha256(unc_media))
             self.assertEqual(dedup._compute_visual_hashes(unc_media, ".jpg"), (None, None, None, None))
 
+    def test_restore_blocks_unc_before_isfile_and_media_resolver_enforces_extensions(self):
+        import os
+        import tempfile
+        from contextlib import contextmanager
+        from fastapi import HTTPException
+        from unittest.mock import patch
+        from app.main import _resolve_safe_media_path
+        from app.safety import restore_quarantined_files
+
+        class _FakeConn:
+            def execute(self, *_args, **_kwargs):
+                class _R:
+                    def fetchall(self_inner):
+                        return [{"id": 1, "path": r"D:\Photos\a.jpg", "quarantine_path": r"\\attacker.example\share\a.jpg", "size": 10}]
+                return _R()
+
+        @contextmanager
+        def _fake_db():
+            yield _FakeConn()
+
+        with patch("app.safety.db_session", _fake_db), patch(
+            "app.safety.os.path.isfile", side_effect=AssertionError("isfile must not run on UNC quarantine_path")
+        ):
+            res = restore_quarantined_files(file_ids=[1])
+            self.assertEqual(res["restored"], 0)
+            self.assertIn("unsafe", res["errors"][0]["error"])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            html_file = os.path.join(tmpdir, "evil.html")
+            jpg_file = os.path.join(tmpdir, "valid.jpg")
+            with open(html_file, "wb") as f:
+                f.write(b"<h1>x</h1>")
+            with open(jpg_file, "wb") as f:
+                f.write(b"\xff\xd8\xff")
+            with self.assertRaises(HTTPException):
+                _resolve_safe_media_path({"path": html_file, "quarantine_path": None, "status": "active"})
+            self.assertEqual(
+                _resolve_safe_media_path({"path": jpg_file, "quarantine_path": None, "status": "active"}),
+                jpg_file,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
