@@ -55,6 +55,8 @@ function isSameTaskProgress(prev: TaskProgress | null, next: TaskProgress): bool
   );
 }
 
+const SIDEBAR_REFRESH_WHILE_RUNNING_MS = 3000;
+
 export default function App() {
   const [stats, setStats] = useState<LibraryStats | null>(null);
   const [folders, setFolders] = useState<FolderItem[]>([]);
@@ -111,6 +113,7 @@ export default function App() {
   const [refFolderInput, setRefFolderInput] = useState('');
   const mainPanelRef = useRef<HTMLDivElement | null>(null);
   const wasRunningRef = useRef({ scan: false, dedup: false, semantic: false });
+  const lastRunningSidebarRefreshRef = useRef(0);
 
   const dismissToast = useCallback(() => {
     if (toastTimerRef.current !== null) {
@@ -243,7 +246,15 @@ export default function App() {
       if (runningTask) {
         setBannerTask(runningTask);
         setBannerDismissed(false);
-        refreshSidebar();
+        // ⚡ Bolt: Throttle sidebar refreshes (stats/folders/extensions = full-table SQLite aggregates over
+        // 285K+ rows) to once per 3s while a job runs instead of every 750ms poll — ~75% fewer heavy
+        // queries competing with the scanner's writes. The banner still updates every poll, and
+        // completion below always triggers an immediate full refresh.
+        const now = Date.now();
+        if (now - lastRunningSidebarRefreshRef.current >= SIDEBAR_REFRESH_WHILE_RUNNING_MS) {
+          lastRunningSidebarRefreshRef.current = now;
+          refreshSidebar();
+        }
       } else if (scanDone || dedupDone || semDone) {
         const finished = scanDone ? sc : dedupDone ? dd.local : dd.semantic;
         setBannerTask(finished);

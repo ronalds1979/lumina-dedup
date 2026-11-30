@@ -6,3 +6,7 @@
 ## 2026-11-29 - Single-lstat Reparse/Symlink Lineage Validation on Windows
 **Learning:** `is_unsafe_local_path()` (invoked on every file hash and thumbnail request across 285K+ media files) and `_is_reparse_dir()` previously executed 3 separate Windows syscalls per directory segment (`os.path.islink` + `os.path.isjunction` + `os.lstat`), costing ~2.01 ms per call (~9.5 minutes across 285K files).
 **Action:** Inspect `stat.S_ISLNK(lst.st_mode)` and `lst.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT` from a single `os.lstat()` per path segment instead of calling `islink()` and `isjunction()` separately.
+
+## 2026-11-30 - 750ms Task Polling Fanned Out Into Full-Table Aggregates
+**Learning:** `pollTasks` in `frontend/src/App.tsx` called `refreshSidebar()` on every 750ms tick while any job ran, firing `/api/stats` (COUNT DISTINCT folder + SUMs), `/api/folders` (GROUP BY folder) and `/api/extensions` — full scans of 285K+ `media_files` rows competing with the scanner's batched writes on the same SQLite file.
+**Action:** Keep progress polling cheap (status endpoints only) and throttle aggregate refreshes during running jobs; always do one full refresh on completion transitions.
