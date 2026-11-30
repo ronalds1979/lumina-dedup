@@ -16,7 +16,7 @@ export const DuplicateGroupCard: React.FC<Props> = React.memo(({ group, onUpdate
   const [pendingAction, setPendingAction] = useState<string | null>(null);
 
   const handleDecision = async (fileId: number, current: string | undefined, target: 'keep' | 'remove') => {
-    const key = `file-${fileId}`;
+    const key = `file-${fileId}-${target}`;
     if (pendingAction) return;
     setPendingAction(key);
     setAiError('');
@@ -139,6 +139,8 @@ export const DuplicateGroupCard: React.FC<Props> = React.memo(({ group, onUpdate
         {group.members.map((m) => {
           const isKeep = m.decision === 'keep';
           const isRemove = m.decision === 'remove';
+          const isKeepPending = pendingAction === `file-${m.id}-keep`;
+          const isRemovePending = pendingAction === `file-${m.id}-remove`;
           return (
             <div
               key={m.id}
@@ -199,28 +201,44 @@ export const DuplicateGroupCard: React.FC<Props> = React.memo(({ group, onUpdate
 
               <div className="grid grid-cols-2 gap-1.5 border-t border-zinc-800/80 p-2 bg-zinc-950/40">
                 <button
+                  type="button"
                   onClick={() => handleDecision(m.id, m.decision, 'keep')}
                   disabled={pendingAction !== null}
                   aria-pressed={isKeep}
+                  aria-busy={isKeepPending}
+                  aria-label={`Keep ${m.filename}`}
                   className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     isKeep
                       ? 'bg-emerald-600 text-white'
                       : 'bg-zinc-800/80 text-zinc-300 hover:bg-emerald-600/25 hover:text-emerald-300'
                   }`}
                 >
-                  <Check className="h-3.5 w-3.5" /> Keep
+                  {isKeepPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}{' '}
+                  Keep
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleDecision(m.id, m.decision, 'remove')}
                   disabled={pendingAction !== null}
                   aria-pressed={isRemove}
+                  aria-busy={isRemovePending}
+                  aria-label={`Remove ${m.filename}`}
                   className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
                     isRemove
                       ? 'bg-rose-600 text-white'
                       : 'bg-zinc-800/80 text-zinc-300 hover:bg-rose-600/25 hover:text-rose-300'
                   }`}
                 >
-                  <Trash2 className="h-3.5 w-3.5" /> Remove
+                  {isRemovePending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}{' '}
+                  Remove
                 </button>
               </div>
             </div>
