@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, RotateCcw, ShieldCheck, X } from 'lucide-react';
+import { Download, Loader2, RotateCcw, ShieldCheck, X } from 'lucide-react';
 import { api, formatBytes } from '../api';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
@@ -92,9 +92,11 @@ export const QuarantineDrawer: React.FC<Props> = ({ open, onClose, onRestored })
             <a
               href={api.exportCsvUrl('quarantine')}
               download
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+              aria-label="Export quarantine CSV report"
+              title="Download quarantine CSV report"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
-              <Download className="h-3.5 w-3.5" /> CSV
+              <Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV
             </a>
             <button
               onClick={onClose}
@@ -138,11 +140,19 @@ export const QuarantineDrawer: React.FC<Props> = ({ open, onClose, onRestored })
                     </div>
                     {b.action === 'quarantine' && (
                       <button
+                        type="button"
                         onClick={() => restoreBatch(b.batch_id)}
                         disabled={restoringKey !== null}
+                        aria-busy={restoringKey === `batch-${b.batch_id}`}
+                        aria-label={`Restore batch ${b.batch_id}`}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/20 border border-emerald-500/30 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-600/30 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
-                        <RotateCcw className="h-3.5 w-3.5" /> {restoringKey === `batch-${b.batch_id}` ? 'Restoring...' : 'Restore Batch'}
+                        {restoringKey === `batch-${b.batch_id}` ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        {restoringKey === `batch-${b.batch_id}` ? 'Restoring...' : 'Restore Batch'}
                       </button>
                     )}
                   </div>
@@ -156,7 +166,10 @@ export const QuarantineDrawer: React.FC<Props> = ({ open, onClose, onRestored })
               Quarantined Files ({files.length})
             </h3>
             {loading ? (
-              <div className="text-sm text-zinc-400">Loading...</div>
+              <div role="status" aria-live="polite" className="inline-flex items-center gap-2 text-sm text-zinc-400">
+                <Loader2 className="h-4 w-4 animate-spin text-indigo-400" aria-hidden="true" />
+                <span>Loading quarantined files...</span>
+              </div>
             ) : files.length === 0 ? (
               <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4 text-sm text-zinc-500">
                 Quarantine is empty.
@@ -174,11 +187,19 @@ export const QuarantineDrawer: React.FC<Props> = ({ open, onClose, onRestored })
                       <div className="text-xs text-zinc-400 mt-0.5">{formatBytes(f.size)}</div>
                     </div>
                     <button
+                      type="button"
                       onClick={() => restoreOne(f.id)}
                       disabled={restoringKey !== null}
+                      aria-busy={restoringKey === `file-${f.id}`}
+                      aria-label={`Restore ${f.filename}`}
                       className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-emerald-600 hover:text-white disabled:opacity-50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" /> {restoringKey === `file-${f.id}` ? 'Restoring...' : 'Restore'}
+                      {restoringKey === `file-${f.id}` ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {restoringKey === `file-${f.id}` ? 'Restoring...' : 'Restore'}
                     </button>
                   </div>
                 ))}
