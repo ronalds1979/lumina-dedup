@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Send, Sparkles, X } from 'lucide-react';
+import { Loader2, Send, Sparkles, X } from 'lucide-react';
 import { api } from '../api';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
@@ -80,7 +80,7 @@ export const CopilotDrawer: React.FC<Props> = ({ open, onClose }) => {
         <div className="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400">
-              <Sparkles className="h-4 w-4" />
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
               <h2 id="copilot-drawer-title" className="text-base font-semibold text-zinc-100">Gemini Cleanup Copilot</h2>
@@ -88,11 +88,12 @@ export const CopilotDrawer: React.FC<Props> = ({ open, onClose }) => {
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             aria-label="Close copilot drawer"
             className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -125,8 +126,10 @@ export const CopilotDrawer: React.FC<Props> = ({ open, onClose }) => {
             {QUICK_PROMPTS.map((qp) => (
               <button
                 key={qp}
+                type="button"
+                disabled={loading}
                 onClick={() => send(qp)}
-                className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:border-indigo-500/50 hover:text-indigo-300 transition"
+                className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:border-indigo-500/50 hover:text-indigo-300 disabled:opacity-50 disabled:cursor-not-allowed transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
                 {qp}
               </button>
@@ -148,11 +151,16 @@ export const CopilotDrawer: React.FC<Props> = ({ open, onClose }) => {
             />
             <button
               type="submit"
-              aria-label="Send message"
+              aria-label={loading ? 'Sending message' : 'Send message'}
+              aria-busy={loading}
               disabled={loading || !input.trim()}
               className="rounded-xl bg-indigo-600 px-4 py-2.5 text-white hover:bg-indigo-500 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
             >
-              <Send className="h-4 w-4" />
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Send className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
           </form>
         </div>
