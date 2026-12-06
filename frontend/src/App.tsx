@@ -381,6 +381,7 @@ export default function App() {
     setMediaType('');
     setGroupPage(1);
     setFilePage(1);
+    searchInputRef.current?.focus();
   }, []);
 
   const handleOpenScanModal = useCallback(() => setScanOpen(true), []);
@@ -999,28 +1000,35 @@ export default function App() {
           {(selectedFolder || selectedExt || search || (tab === 'files' && mediaType)) && (
             <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800/80 bg-zinc-950/60 px-5 py-2 text-xs shrink-0">
               <span className="text-zinc-400 font-medium">Active filters:</span>
-              {selectedFolder && (
+              {selectedFolder && (() => {
+                const folderLabel = selectedFolder.split('\\').slice(-2).join('\\') || selectedFolder;
+                return (
                 <button
                   type="button"
+                  aria-label={`Remove folder filter ${folderLabel}`}
                   onClick={() => {
                     setSelectedFolder('');
                     setGroupPage(1);
                     setFilePage(1);
+                    searchInputRef.current?.focus();
                   }}
                   className="inline-flex items-center gap-1 rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-0.5 text-indigo-200 hover:bg-indigo-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 >
-                  <Folder className="h-3 w-3" />
-                  <span className="max-w-xs truncate">{selectedFolder.split('\\').slice(-2).join('\\') || selectedFolder}</span>
+                  <Folder className="h-3 w-3" aria-hidden="true" />
+                  <span className="max-w-xs truncate">{folderLabel}</span>
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
-              )}
+                );
+              })()}
               {selectedExt && (
                 <button
                   type="button"
+                  aria-label={`Remove extension filter ${selectedExt}`}
                   onClick={() => {
                     setSelectedExt('');
                     setGroupPage(1);
                     setFilePage(1);
+                    searchInputRef.current?.focus();
                   }}
                   className="inline-flex items-center gap-1 rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-0.5 font-mono text-indigo-200 hover:bg-indigo-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 >
@@ -1031,9 +1039,11 @@ export default function App() {
               {tab === 'files' && mediaType && (
                 <button
                   type="button"
+                  aria-label={`Remove media type filter ${mediaType}s`}
                   onClick={() => {
                     setMediaType('');
                     setFilePage(1);
+                    searchInputRef.current?.focus();
                   }}
                   className="inline-flex items-center gap-1 rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-0.5 capitalize text-indigo-200 hover:bg-indigo-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 >
@@ -1044,11 +1054,13 @@ export default function App() {
               {search && (
                 <button
                   type="button"
+                  aria-label={`Remove search filter ${search}`}
                   onClick={() => {
                     setSearch('');
                     setDebouncedSearch('');
                     setGroupPage(1);
                     setFilePage(1);
+                    searchInputRef.current?.focus();
                   }}
                   className="inline-flex items-center gap-1 rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-0.5 text-indigo-200 hover:bg-indigo-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 >
@@ -1058,15 +1070,7 @@ export default function App() {
               )}
               <button
                 type="button"
-                onClick={() => {
-                  setSearch('');
-                  setDebouncedSearch('');
-                  setSelectedFolder('');
-                  setSelectedExt('');
-                  setMediaType('');
-                  setGroupPage(1);
-                  setFilePage(1);
-                }}
+                onClick={handleClearAllFilters}
                 className="ml-auto text-[11px] font-medium text-zinc-400 hover:text-zinc-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded px-1"
               >
                 Clear all
@@ -1160,13 +1164,9 @@ export default function App() {
                         </button>
                       ) : hasFilters ? (
                         <button
-                          onClick={() => {
-                            setSearch('');
-                            setSelectedFolder('');
-                            setSelectedExt('');
-                            setGroupPage(1);
-                          }}
-                          className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-100 hover:bg-zinc-700"
+                          type="button"
+                          onClick={handleClearAllFilters}
+                          className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-100 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                         >
                           Clear active filters
                         </button>
