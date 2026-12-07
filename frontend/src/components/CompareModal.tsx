@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { X, Check, Trash2, Sparkles } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { X, Check, Loader2, Trash2, Sparkles } from 'lucide-react';
 import { MediaFile } from '../types';
 import { formatBytes } from '../api';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -7,16 +7,35 @@ import { useDialogA11y } from '../hooks/useDialogA11y';
 interface Props {
   files: MediaFile[];
   onClose: () => void;
-  onDecision?: (fileId: number, decision: 'keep' | 'remove') => void;
+  onDecision?: (fileId: number, decision: 'keep' | 'remove') => Promise<void> | void;
 }
 
 export const CompareModal: React.FC<Props> = ({ files, onClose, onDecision }) => {
   const isOpen = files.length > 0;
   const dialogRef = useDialogA11y(isOpen, onClose);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const pendingRef = useRef(false);
+
+  const triggerDecision = useCallback(
+    async (fileId: number, decision: 'keep' | 'remove') => {
+      if (!onDecision || pendingRef.current) return;
+      pendingRef.current = true;
+      setPendingAction(`${fileId}-${decision}`);
+      try {
+        await onDecision(fileId, decision);
+      } finally {
+        pendingRef.current = false;
+        setPendingAction(null);
+      }
+    },
+    [onDecision]
+  );
 
   useEffect(() => {
     setActiveIndex(0);
+    pendingRef.current = false;
+    setPendingAction(null);
   }, [files.length]);
 
   useEffect(() => {
@@ -46,15 +65,15 @@ export const CompareModal: React.FC<Props> = ({ files, onClose, onDecision }) =>
       if (!target) return;
       if (e.key === 'k' || e.key === 'K') {
         e.preventDefault();
-        onDecision(target.id, 'keep');
+        void triggerDecision(target.id, 'keep');
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
-        onDecision(target.id, 'remove');
+        void triggerDecision(target.id, 'remove');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, files, activeIndex, onDecision]);
+  }, [isOpen, files, activeIndex, onDecision, triggerDecision]);
 
   if (!isOpen) return null;
 
@@ -91,6 +110,7 @@ export const CompareModal: React.FC<Props> = ({ files, onClose, onDecision }) =>
           )}
         </div>
         <button
+          type="button"
           onClick={onClose}
           aria-label="Close inspection dialog"
           className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
@@ -160,32 +180,54 @@ export const CompareModal: React.FC<Props> = ({ files, onClose, onDecision }) =>
                   </div>
                 )}
 
-                {onDecision && (
+                {onDecision && (() => {
+                  const isKeepPending = pendingAction === `${f.id}-keep`;
+                  const isRemovePending = pendingAction === `${f.id}-remove`;
+                  return (
                   <div className="flex gap-2 pt-2">
                     <button
-                      onClick={() => onDecision(f.id, 'keep')}
+                      type="button"
+                      onClick={() => void triggerDecision(f.id, 'keep')}
+                      disabled={pendingAction !== null}
                       aria-pressed={f.decision === 'keep'}
-                      className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl py-2 font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      aria-busy={isKeepPending}
+                      aria-label={`Keep ${f.filename}`}
+                      className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl py-2 font-medium transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                         f.decision === 'keep'
                           ? 'bg-emerald-600 text-white'
                           : 'bg-zinc-800 text-zinc-300 hover:bg-emerald-600/20 hover:text-emerald-300'
                       }`}
                     >
-                      <Check className="h-4 w-4" /> Keep
+                      {isKeepPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                      )}{' '}
+                      Keep
                     </button>
                     <button
-                      onClick={() => onDecision(f.id, 'remove')}
+                      type="button"
+                      onClick={() => void triggerDecision(f.id, 'remove')}
+                      disabled={pendingAction !== null}
                       aria-pressed={f.decision === 'remove'}
-                      className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl py-2 font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+                      aria-busy={isRemovePending}
+                      aria-label={`Remove ${f.filename}`}
+                      className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl py-2 font-medium transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
                         f.decision === 'remove'
                           ? 'bg-rose-600 text-white'
                           : 'bg-zinc-800 text-zinc-300 hover:bg-rose-600/20 hover:text-rose-300'
                       }`}
                     >
-                      <Trash2 className="h-4 w-4" /> Remove
+                      {isRemovePending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      )}{' '}
+                      Remove
                     </button>
                   </div>
-                )}
+                  );
+                })()}
               </div>
             </div>
             );
