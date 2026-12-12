@@ -82,7 +82,7 @@ export const QuarantineDrawer: React.FC<Props> = ({ open, onClose, onRestored })
       <div className="flex h-full w-full max-w-xl flex-col border-l border-zinc-800 bg-zinc-900 shadow-2xl">
         <div className="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <ShieldCheck className="h-5 w-5 text-emerald-400" />
+            <ShieldCheck className="h-5 w-5 text-emerald-400" aria-hidden="true" />
             <div>
               <h2 id="quarantine-drawer-title" className="text-base font-semibold text-zinc-100">Safe Quarantine & Undo</h2>
               <p className="text-xs text-zinc-400">Files moved here are 100% recoverable to their original folders</p>
@@ -99,28 +99,42 @@ export const QuarantineDrawer: React.FC<Props> = ({ open, onClose, onRestored })
               <Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV
             </a>
             <button
+              type="button"
               onClick={onClose}
               aria-label="Close quarantine drawer"
               className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
-              <X className="h-5 w-5" />
+              <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-6 space-y-6" aria-busy={loading}>
           {errorMsg && (
-            <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-950/40 px-4 py-3 text-xs text-rose-200">
-              {errorMsg}
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-950/40 px-4 py-3 text-xs text-rose-200">
+              <span>{errorMsg}</span>
+              <button
+                type="button"
+                onClick={load}
+                disabled={loading}
+                className="shrink-0 rounded-lg bg-rose-600/30 px-2.5 py-1 font-semibold text-rose-100 hover:bg-rose-600/50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              >
+                Retry
+              </button>
             </div>
           )}
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-3">Action Batches</h3>
-            {batches.length === 0 ? (
+            {loading && batches.length === 0 ? (
+              <div role="status" aria-live="polite" className="inline-flex items-center gap-2 text-sm text-zinc-400">
+                <Loader2 className="h-4 w-4 animate-spin text-indigo-400" aria-hidden="true" />
+                <span>Loading action batches...</span>
+              </div>
+            ) : !errorMsg && batches.length === 0 ? (
               <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4 text-sm text-zinc-500">
                 No cleanup batches executed yet.
               </div>
-            ) : (
+            ) : batches.length > 0 ? (
               <div className="space-y-2">
                 {batches.map((b) => (
                   <div
@@ -158,23 +172,23 @@ export const QuarantineDrawer: React.FC<Props> = ({ open, onClose, onRestored })
                   </div>
                 ))}
               </div>
-            )}
+            ) : null}
           </div>
 
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-3">
-              Quarantined Files ({files.length})
+              {loading ? 'Quarantined Files' : `Quarantined Files (${files.length})`}
             </h3>
-            {loading ? (
+            {loading && files.length === 0 ? (
               <div role="status" aria-live="polite" className="inline-flex items-center gap-2 text-sm text-zinc-400">
                 <Loader2 className="h-4 w-4 animate-spin text-indigo-400" aria-hidden="true" />
                 <span>Loading quarantined files...</span>
               </div>
-            ) : files.length === 0 ? (
+            ) : !errorMsg && files.length === 0 ? (
               <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4 text-sm text-zinc-500">
                 Quarantine is empty.
               </div>
-            ) : (
+            ) : files.length > 0 ? (
               <div className="space-y-2">
                 {files.map((f) => (
                   <div
@@ -204,7 +218,7 @@ export const QuarantineDrawer: React.FC<Props> = ({ open, onClose, onRestored })
                   </div>
                 ))}
               </div>
-            )}
+            ) : null}
           </div>
         </div>
       </div>
