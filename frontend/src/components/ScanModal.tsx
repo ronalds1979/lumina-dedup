@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Cpu, FolderPlus, Play, RotateCcw, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Cpu, FolderPlus, Loader2, Play, RotateCcw, X } from 'lucide-react';
 import { api } from '../api';
 import { TaskProgress } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -22,6 +22,7 @@ export const ScanModal: React.FC<Props> = ({ open, onClose, onStarted, existingR
   const [error, setError] = useState('');
   const dialogRef = useDialogA11y(open, onClose);
   const pathsRef = useRef<HTMLTextAreaElement | null>(null);
+  const pathsEditedRef = useRef(false);
 
   useEffect(() => {
     if (open) {
@@ -31,6 +32,12 @@ export const ScanModal: React.FC<Props> = ({ open, onClose, onStarted, existingR
       setTrackingScan(false);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (open && !pathsEditedRef.current && existingRoots.length > 0) {
+      setPathsText(existingRoots.map((r) => r.path).join('\n'));
+    }
+  }, [open, existingRoots]);
 
   if (!open) return null;
 
@@ -70,22 +77,27 @@ export const ScanModal: React.FC<Props> = ({ open, onClose, onStarted, existingR
       aria-modal="true"
       aria-labelledby="scan-modal-title"
       tabIndex={-1}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && pendingMode === null) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 focus:outline-none"
     >
       <div className="w-full max-w-xl rounded-2xl border border-zinc-800 bg-zinc-900 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <FolderPlus className="h-5 w-5 text-indigo-400" />
+            <FolderPlus className="h-5 w-5 text-indigo-400" aria-hidden="true" />
             <h2 id="scan-modal-title" className="text-lg font-semibold text-zinc-100">
               {showProgressView ? 'Scanning Media Folders' : 'Scan Media Folders'}
             </h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
             aria-label="Close scan folders dialog"
+            title="Close"
             className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -93,11 +105,11 @@ export const ScanModal: React.FC<Props> = ({ open, onClose, onStarted, existingR
           <div className="p-6 space-y-5" role="status" aria-live="polite">
             <div className="flex items-center gap-3">
               {isRunning ? (
-                <Cpu className="h-6 w-6 text-indigo-400 animate-spin shrink-0" />
+                <Cpu className="h-6 w-6 text-indigo-400 animate-spin shrink-0" aria-hidden="true" />
               ) : isError ? (
-                <AlertCircle className="h-6 w-6 text-rose-400 shrink-0" />
+                <AlertCircle className="h-6 w-6 text-rose-400 shrink-0" aria-hidden="true" />
               ) : (
-                <CheckCircle2 className="h-6 w-6 text-emerald-400 shrink-0" />
+                <CheckCircle2 className="h-6 w-6 text-emerald-400 shrink-0" aria-hidden="true" />
               )}
               <div>
                 <div className="text-sm font-semibold text-zinc-100">
@@ -167,6 +179,7 @@ export const ScanModal: React.FC<Props> = ({ open, onClose, onStarted, existingR
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? 'scan-paths-error' : undefined}
                 onChange={(e) => {
+                  pathsEditedRef.current = true;
                   setPathsText(e.target.value);
                   if (error) setError('');
                 }}
@@ -235,7 +248,7 @@ export const ScanModal: React.FC<Props> = ({ open, onClose, onStarted, existingR
                 type="button"
                 onClick={onClose}
                 disabled={pendingMode !== null}
-                className="rounded-xl px-4 py-2 text-sm font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                className="rounded-xl px-4 py-2 text-sm font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
                 Cancel
               </button>
@@ -245,9 +258,13 @@ export const ScanModal: React.FC<Props> = ({ open, onClose, onStarted, existingR
                 disabled={pendingMode !== null}
                 aria-busy={pendingMode === 'reset'}
                 title="Clears previous indexed folders & duplicate groups, then indexes only the folders above (quarantined files are preserved)"
-                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-sm font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-sm font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                {pendingMode === 'reset' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                )}
                 {pendingMode === 'reset' ? 'Resetting...' : 'Reset Index & Scan'}
               </button>
               <button
@@ -255,9 +272,13 @@ export const ScanModal: React.FC<Props> = ({ open, onClose, onStarted, existingR
                 onClick={() => handleStart(false)}
                 disabled={pendingMode !== null}
                 aria-busy={pendingMode === 'add'}
-                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
               >
-                <Play className="h-4 w-4" aria-hidden="true" />
+                {pendingMode === 'add' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Play className="h-4 w-4" aria-hidden="true" />
+                )}
                 {pendingMode === 'add' ? 'Starting...' : 'Add / Scan'}
               </button>
             </>
