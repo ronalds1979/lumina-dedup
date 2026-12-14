@@ -10,3 +10,7 @@
 ## 2026-11-30 - 750ms Task Polling Fanned Out Into Full-Table Aggregates
 **Learning:** `pollTasks` in `frontend/src/App.tsx` called `refreshSidebar()` on every 750ms tick while any job ran, firing `/api/stats` (COUNT DISTINCT folder + SUMs), `/api/folders` (GROUP BY folder) and `/api/extensions` — full scans of 285K+ `media_files` rows competing with the scanner's batched writes on the same SQLite file.
 **Action:** Keep progress polling cheap (status endpoints only) and throttle aggregate refreshes during running jobs; always do one full refresh on completion transitions.
+
+## 2026-12-14 - Single-Column Indexes Forced Table Lookups & Temp B-Trees on 244k+ Row Aggregations
+**Learning:** `media_files` (244k rows) only had single-column indexes (`idx_media_status`, `idx_media_folder`, `idx_media_ext`, `idx_media_size`), forcing SQLite to dereference every active table row and allocate temp B-trees for `GROUP BY folder`, `GROUP BY ext, media_type`, and `ORDER BY size DESC, filename ASC` in `/api/stats`, `/api/folders`, `/api/extensions`, and `/api/files`. Likewise, `duplicate_group_members` had no index on `decision`, forcing `/api/stats` (`WHERE decision = 'remove'`) and `/api/safety/execute` to probe all 244k active files via `idx_members_file`.
+**Action:** Add composite/covering indexes leading with the equality predicate (`status`, `approach`, `decision`) covering the grouped/sorted/summed columns in `init_db()` (`database.py`).

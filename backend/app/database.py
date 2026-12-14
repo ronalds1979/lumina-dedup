@@ -34,6 +34,7 @@ def db_session() -> Iterator[sqlite3.Connection]:
 
 def init_db() -> None:
     with db_session() as conn:
+        # ⚡ Bolt: Add composite/covering indexes for active stats, folder/extension rollups, and explorer/group queries
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS scan_roots (
@@ -78,6 +79,10 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_media_phash ON media_files(phash);
             CREATE INDEX IF NOT EXISTS idx_media_dhash ON media_files(dhash);
             CREATE INDEX IF NOT EXISTS idx_media_mtime ON media_files(mtime);
+            -- ⚡ Bolt: Covering/composite indexes for active stats, folder/extension rollups, and default file-explorer sort
+            CREATE INDEX IF NOT EXISTS idx_media_status_folder_stats ON media_files(status, folder, media_type, size);
+            CREATE INDEX IF NOT EXISTS idx_media_status_ext_stats ON media_files(status, ext, media_type, size);
+            CREATE INDEX IF NOT EXISTS idx_media_status_size_name ON media_files(status, size DESC, filename ASC);
 
             CREATE TABLE IF NOT EXISTS duplicate_groups (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -99,6 +104,8 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_groups_reclaimable ON duplicate_groups(reclaimable_size DESC);
             CREATE INDEX IF NOT EXISTS idx_groups_folder ON duplicate_groups(primary_folder);
             CREATE INDEX IF NOT EXISTS idx_groups_ext ON duplicate_groups(primary_ext);
+            -- ⚡ Bolt: Covering/composite index for /api/groups default sort and /api/stats approach rollup
+            CREATE INDEX IF NOT EXISTS idx_groups_approach_reclaimable ON duplicate_groups(approach, reclaimable_size DESC, id ASC, file_count);
 
             CREATE TABLE IF NOT EXISTS duplicate_group_members (
                 group_id INTEGER NOT NULL REFERENCES duplicate_groups(id) ON DELETE CASCADE,
@@ -111,6 +118,8 @@ def init_db() -> None:
             );
 
             CREATE INDEX IF NOT EXISTS idx_members_file ON duplicate_group_members(file_id);
+            -- ⚡ Bolt: Covering index for /api/stats marked-for-removal and /api/safety/execute decision='remove' lookups
+            CREATE INDEX IF NOT EXISTS idx_members_decision_file ON duplicate_group_members(decision, file_id, group_id);
 
             CREATE TABLE IF NOT EXISTS action_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
