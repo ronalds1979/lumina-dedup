@@ -70,6 +70,7 @@ export default function App() {
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [mediaType, setMediaType] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const autoSelectRef = useRef<HTMLSelectElement | null>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const toastTimerRef = useRef<number | null>(null);
 
@@ -846,6 +847,7 @@ export default function App() {
                 </button>
 
                 <select
+                  ref={autoSelectRef}
                   aria-label="Apply auto-select rule"
                   disabled={autoSelectLoading}
                   aria-busy={autoSelectLoading}
@@ -904,35 +906,45 @@ export default function App() {
               className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-500/30 bg-indigo-950/25 px-5 py-2.5 text-xs shrink-0"
             >
               <div className="flex flex-1 items-center gap-2.5 min-w-[260px]">
-                <Folder className="h-4 w-4 text-indigo-400 shrink-0" />
-                <span className="font-medium text-indigo-200 whitespace-nowrap">Authoritative Reference Folder:</span>
+                <Folder className="h-4 w-4 text-indigo-400 shrink-0" aria-hidden="true" />
+                <label htmlFor="ref-folder-input" className="font-medium text-indigo-200 whitespace-nowrap">
+                  Authoritative Reference Folder:
+                </label>
                 <input
+                  id="ref-folder-input"
                   autoFocus
-                  aria-label="Authoritative reference folder path"
+                  disabled={autoSelectLoading}
                   value={refFolderInput}
                   onChange={(e) => setRefFolderInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
+                    if (e.key === 'Escape' && !autoSelectLoading) {
                       e.preventDefault();
                       setRefFolderOpen(false);
+                      autoSelectRef.current?.focus();
                     }
                   }}
                   placeholder="e.g. D:\Original (copies outside this folder will be marked Remove)"
-                  className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
+                  className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 disabled:opacity-50 focus-visible:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
                 />
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="submit"
-                  disabled={!refFolderInput.trim()}
-                  className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                  disabled={!refFolderInput.trim() || autoSelectLoading}
+                  aria-busy={autoSelectLoading}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                 >
-                  Apply Reference Rule
+                  {autoSelectLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                  {autoSelectLoading ? 'Applying...' : 'Apply Reference Rule'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setRefFolderOpen(false)}
-                  className="rounded-lg px-2.5 py-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                  disabled={autoSelectLoading}
+                  onClick={() => {
+                    setRefFolderOpen(false);
+                    autoSelectRef.current?.focus();
+                  }}
+                  className="rounded-lg px-2.5 py-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 >
                   Cancel
                 </button>
