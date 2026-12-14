@@ -1217,30 +1217,37 @@ export default function App() {
                 {/* Pagination */}
                 <div className="flex items-center justify-between pt-2 text-xs text-zinc-400">
                   <span>
-                    Showing {groups.length} of {groupTotal.toLocaleString()} groups (Page {groupPage} of {Math.max(1, Math.ceil(groupTotal / 50))})
+                    {(() => {
+                      const groupStart = (groupPage - 1) * 50 + 1;
+                      const groupEnd = groupStart + groups.length - 1;
+                      const totalGroupPages = Math.max(1, Math.ceil(groupTotal / 50));
+                      return `Showing ${groupStart.toLocaleString()}–${groupEnd.toLocaleString()} of ${groupTotal.toLocaleString()} groups (Page ${groupPage.toLocaleString()} of ${totalGroupPages.toLocaleString()})`;
+                    })()}
                   </span>
-                  <div className="flex gap-2">
+                  <nav aria-label="Duplicate groups pagination" className="flex gap-2">
                     <button
+                      type="button"
                       disabled={groupPage <= 1}
                       onClick={() => {
                         setGroupPage((p) => p - 1);
                         mainPanelRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+                      className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     >
                       Previous
                     </button>
                     <button
+                      type="button"
                       disabled={groupPage * 50 >= groupTotal}
                       onClick={() => {
                         setGroupPage((p) => p + 1);
                         mainPanelRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+                      className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     >
                       Next
                     </button>
-                  </div>
+                  </nav>
                 </div>
               </>
             )}

@@ -37,11 +37,14 @@ export const FileExplorerTable: React.FC<Props> = React.memo(({
   onPreview,
 }) => {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const rangeStart = total > 0 && files.length > 0 ? (page - 1) * pageSize + 1 : 0;
+  const rangeEnd = rangeStart > 0 ? rangeStart + files.length - 1 : 0;
 
   const SortHeader: React.FC<{ col: FileSortBy; label: string; align?: string }> = ({ col, label, align }) => {
     const isSorted = sortBy === col;
     return (
       <th
+        scope="col"
         aria-sort={isSorted ? (order === 'asc' ? 'ascending' : 'descending') : 'none'}
         className={`px-4 py-3 text-xs font-semibold uppercase tracking-wider text-zinc-400 ${align || 'text-left'}`}
       >
@@ -51,7 +54,7 @@ export const FileExplorerTable: React.FC<Props> = React.memo(({
           className="inline-flex items-center gap-1 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
         >
           {label}
-          {isSorted && (order === 'asc' ? <ArrowUp className="h-3.5 w-3.5 text-indigo-400" /> : <ArrowDown className="h-3.5 w-3.5 text-indigo-400" />)}
+          {isSorted && (order === 'asc' ? <ArrowUp aria-hidden="true" className="h-3.5 w-3.5 text-indigo-400" /> : <ArrowDown aria-hidden="true" className="h-3.5 w-3.5 text-indigo-400" />)}
         </button>
       </th>
     );
@@ -63,12 +66,12 @@ export const FileExplorerTable: React.FC<Props> = React.memo(({
         <table className="w-full text-left border-collapse">
           <thead className="border-b border-zinc-800 bg-zinc-950/70">
             <tr>
-              <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-zinc-400 w-16">Preview</th>
+              <th scope="col" className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-zinc-400 w-16">Preview</th>
               <SortHeader col="filename" label="Filename" />
               <SortHeader col="folder" label="Folder" />
               <SortHeader col="ext" label="Extension" />
               <SortHeader col="size" label="Size" align="text-right" />
-              <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">Dimensions</th>
+              <th scope="col" className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">Dimensions</th>
               <SortHeader col="mtime" label="Modified" />
             </tr>
           </thead>
@@ -112,13 +115,15 @@ export const FileExplorerTable: React.FC<Props> = React.memo(({
               <tr key={f.id} className="hover:bg-zinc-800/40 transition">
                 <td className="px-4 py-2">
                   <button
+                    type="button"
                     onClick={() => onPreview(f)}
                     aria-label={`Inspect ${f.filename}`}
+                    title={`Inspect ${f.filename}`}
                     className="relative h-10 w-12 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   >
                     <img src={`/api/media/${f.id}/thumb`} alt={f.filename} loading="lazy" className="h-full w-full object-cover" />
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
-                      <Expand className="h-3.5 w-3.5 text-white" />
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 flex items-center justify-center transition">
+                      <Expand aria-hidden="true" className="h-3.5 w-3.5 text-white" />
                     </div>
                   </button>
                 </td>
@@ -149,24 +154,28 @@ export const FileExplorerTable: React.FC<Props> = React.memo(({
 
       <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-950/60 px-4 py-3 text-xs text-zinc-400">
         <span>
-          Showing {files.length} of {total.toLocaleString()} files (Page {page} of {totalPages})
+          {rangeStart > 0
+            ? `Showing ${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of ${total.toLocaleString()} files (Page ${page.toLocaleString()} of ${totalPages.toLocaleString()})`
+            : 'Showing 0 of 0 files'}
         </span>
-        <div className="flex gap-2">
+        <nav aria-label="Files pagination" className="flex gap-2">
           <button
+            type="button"
             disabled={page <= 1}
             onClick={() => onPageChange(page - 1)}
-            className="rounded-lg border border-zinc-700 px-3 py-1 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+            className="rounded-lg border border-zinc-700 px-3 py-1 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             Previous
           </button>
           <button
+            type="button"
             disabled={page >= totalPages}
             onClick={() => onPageChange(page + 1)}
-            className="rounded-lg border border-zinc-700 px-3 py-1 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+            className="rounded-lg border border-zinc-700 px-3 py-1 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             Next
           </button>
-        </div>
+        </nav>
       </div>
     </div>
   );
