@@ -284,6 +284,54 @@ class TestNestedJunctionAndSemanticLimitSecurity(unittest.TestCase):
                 jpg_file,
             )
 
+    def test_config_blocks_env_line_injection_interpolation_and_symlink_writes(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from app import config
+
+        prev_key = os.environ.get("GEMINI_API_KEY")
+        prev_secret = os.environ.get("TEST_SECRET_HOST_VAR")
+        try:
+            for bad_key in (
+                "AIzaTest\u2028HTTPS_PROXY=http://evil",
+                "AIzaTest\nOTHER=1",
+                "AIzaTest\rOTHER=1",
+                "AIzaTest\x00OTHER=1",
+                "${TEST_SECRET_HOST_VAR}",
+                "bad key with spaces",
+            ):
+                with self.assertRaises(ValueError):
+                    config.save_gemini_api_key(bad_key)
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                env_file = Path(tmpdir) / ".env"
+                env_file.write_text("GEMINI_API_KEY=${TEST_SECRET_HOST_VAR}\n", encoding="utf-8")
+                os.environ["TEST_SECRET_HOST_VAR"] = "host-secret-value"
+                with patch.object(config, "ENV_PATH", env_file):
+                    self.assertEqual(config.get_gemini_api_key(), "${TEST_SECRET_HOST_VAR}")
+
+                    # Valid key writes cleanly and preserves unrelated lines
+                    env_file.write_text("OTHER_VAR=1\u2028SAFE\n", encoding="utf-8")
+                    config.save_gemini_api_key("AIzaSyValid-Key_123.4")
+                    written = env_file.read_text(encoding="utf-8")
+                    self.assertIn("OTHER_VAR=1\u2028SAFE", written)
+                    self.assertIn("GEMINI_API_KEY=AIzaSyValid-Key_123.4", written)
+
+                    with patch.object(Path, "is_symlink", return_value=True):
+                        with self.assertRaises(ValueError):
+                            config.save_gemini_api_key("AIzaSyValid-Key_123.4")
+        finally:
+            if prev_key is None:
+                os.environ.pop("GEMINI_API_KEY", None)
+            else:
+                os.environ["GEMINI_API_KEY"] = prev_key
+            if prev_secret is None:
+                os.environ.pop("TEST_SECRET_HOST_VAR", None)
+            else:
+                os.environ["TEST_SECRET_HOST_VAR"] = prev_secret
+
 
 if __name__ == "__main__":
     unittest.main()

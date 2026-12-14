@@ -34,3 +34,8 @@
 **Vulnerability:** `restore_quarantined_files()` (`safety.py`) called `os.path.exists(qpath)` before `is_unsafe_local_path(qpath)`, and `/api/media/{file_id}/raw` and `/thumb` (`main.py`) checked `os.path.exists()` without verifying `ALL_MEDIA_EXTENSIONS`, `os.path.isfile()`, or `is_unsafe_local_path()` on cached thumbnails.
 **Learning:** Calling `os.path.exists()` before `is_unsafe_local_path()` triggers outbound Windows SMB connections on UNC paths and follows junctions/symlinks, while serving raw paths without an extension allowlist exposes non-media files if DB rows are tampered with.
 **Prevention:** Always run `is_unsafe_local_path()` before `os.path.isfile()`, enforce `ALL_MEDIA_EXTENSIONS` in `_resolve_safe_media_path()`, and check `is_unsafe_local_path()` on cached thumbnail paths.
+
+## 2026-12-14 - .env Unicode Line-Separator Injection, Env-Var Interpolation & Symlink Writes
+**Vulnerability:** `save_gemini_api_key()` (`backend/app/config.py`) only rejected `\r`, `\n`, `\0` while reading `.env` with `.splitlines()` (which splits on Unicode line breaks like `\u2028`/`\u2029`), `load_dotenv()` defaulted to `interpolate=True` (expanding `${VAR}` from `os.environ` into `/api/settings` masked previews), and `.env` writes did not reject symlinks.
+**Learning:** Unquoted `.env` serialization with `str.splitlines()` lets Unicode line separators inject arbitrary `KEY=VALUE` entries on the next write, and `python-dotenv` variable expansion leaks host environment characters when user-supplied values contain `${VAR}`.
+**Prevention:** Enforce a strict ASCII token allowlist (`_SAFE_API_KEY_RE`) on saved keys, pass `interpolate=False` to `load_dotenv()`, split `.env` lines only on `\n`, and reject symlinked `ENV_PATH` before writing.
