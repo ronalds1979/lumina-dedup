@@ -46,6 +46,7 @@ ALLOWED_LOCAL_ORIGINS = {
     "http://127.0.0.1:8000",
 }
 _LOCAL_HOST_RE = re.compile(r"^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$")
+_SAFE_FETCH_SITES = frozenset({"same-origin", "none"})
 
 app = FastAPI(title="LuminaDedup Studio API", version="1.0.0")
 
@@ -66,12 +67,18 @@ async def security_middleware(request: Request, call_next):
         return JSONResponse(status_code=403, content={"detail": "Host not allowed"})
 
     if request.url.path.startswith("/api/"):
-        origin = request.headers.get("origin")
+        origin = (request.headers.get("origin") or "").strip()
         if origin and origin not in ALLOWED_LOCAL_ORIGINS:
             return JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
-        sec_fetch_site = request.headers.get("sec-fetch-site")
-        if sec_fetch_site == "cross-site":
-            return JSONResponse(status_code=403, content={"detail": "Cross-site requests are blocked"})
+        # 🛡️ Sentinel: Normalize Sec-Fetch-Site and require an allowlisted Origin for same-site requests
+        sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+        if sec_fetch_site:
+            allowed_site = (
+                sec_fetch_site in _SAFE_FETCH_SITES
+                or (bool(origin) and sec_fetch_site == "same-site")
+            )
+            if not allowed_site:
+                return JSONResponse(status_code=403, content={"detail": "Cross-site requests are blocked"})
         if request.method in {"POST", "PUT", "DELETE", "PATCH"}:
             if request.headers.get("x-requested-with") != "LuminaDedup":
                 return JSONResponse(status_code=403, content={"detail": "Missing required X-Requested-With header"})

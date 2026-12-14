@@ -139,6 +139,27 @@ class TestHostHeaderSecurity(unittest.TestCase):
                 resp = client.get("/api/health", headers={"Host": evil_host})
                 self.assertEqual(resp.status_code, 403, f"Expected 403 for {evil_host}")
 
+    def test_blocks_mixed_case_cross_site_and_unvalidated_same_site(self):
+        from fastapi.testclient import TestClient
+        from app.main import app
+
+        with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+            for headers in (
+                {"Sec-Fetch-Site": "Cross-Site"},
+                {"Sec-Fetch-Site": "same-site"},
+                {"Sec-Fetch-Site": "Same-Site"},
+                {"Origin": "http://localhost:5173", "Sec-Fetch-Site": "Cross-Site"},
+            ):
+                resp = client.get("/api/health", headers=headers)
+                self.assertEqual(resp.status_code, 403, f"Expected 403 for {headers}")
+
+            for headers in (
+                {"Sec-Fetch-Site": "same-origin"},
+                {"Origin": "http://localhost:5173", "Sec-Fetch-Site": "same-site"},
+            ):
+                resp = client.get("/api/health", headers=headers)
+                self.assertEqual(resp.status_code, 200, f"Expected 200 for {headers}")
+
 
 class TestNestedJunctionAndSemanticLimitSecurity(unittest.TestCase):
     def test_walk_media_skips_nested_reparse_directories(self):
