@@ -14,3 +14,7 @@
 ## 2026-12-14 - Single-Column Indexes Forced Table Lookups & Temp B-Trees on 244k+ Row Aggregations
 **Learning:** `media_files` (244k rows) only had single-column indexes (`idx_media_status`, `idx_media_folder`, `idx_media_ext`, `idx_media_size`), forcing SQLite to dereference every active table row and allocate temp B-trees for `GROUP BY folder`, `GROUP BY ext, media_type`, and `ORDER BY size DESC, filename ASC` in `/api/stats`, `/api/folders`, `/api/extensions`, and `/api/files`. Likewise, `duplicate_group_members` had no index on `decision`, forcing `/api/stats` (`WHERE decision = 'remove'`) and `/api/safety/execute` to probe all 244k active files via `idx_members_file`.
 **Action:** Add composite/covering indexes leading with the equality predicate (`status`, `approach`, `decision`) covering the grouped/sorted/summed columns in `init_db()` (`database.py`).
+
+## 2026-12-14 - Incremental Re-Scans Re-Opened All Images & Upserted 13 Indexes
+**Learning:** `media_files` maintains 13 secondary indexes (`idx_media_*`), yet `run_scan()` (`backend/app/scanner.py`) unconditionally ran `_extract_image_meta()` (Pillow open + EXIF read across 8 threads) and `INSERT ... ON CONFLICT(path) DO UPDATE` for every discovered file even on incremental re-scans of unchanged folders.
+**Action:** Preload `(size, mtime, width is not None)` for active `media_files` rows once at the start of `run_scan()` inside the `try:` block and skip queueing unchanged files for EXIF reads or SQLite upserts while keeping progress counters and `scan_roots` totals exact.

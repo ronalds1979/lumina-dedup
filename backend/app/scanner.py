@@ -238,6 +238,16 @@ def run_scan(paths: list[str], extract_exif: bool = True) -> None:
         total_files = 0
         total_bytes = 0
 
+        # ⚡ Bolt: Preload active file (size, mtime, has_dims) once per scan so incremental
+        # re-scans skip Pillow EXIF opens and 13-index SQLite upserts for unchanged files.
+        with db_session() as conn:
+            existing_files: dict[str, tuple[int, float, bool]] = {
+                r["path"]: (r["size"], r["mtime"], r["width"] is not None)
+                for r in conn.execute(
+                    "SELECT path, size, mtime, width FROM media_files WHERE status = 'active'"
+                )
+            }
+
         pool = ThreadPoolExecutor(max_workers=8) if extract_exif else None
         try:
             for raw_root in paths:
@@ -274,10 +284,18 @@ def run_scan(paths: list[str], extract_exif: bool = True) -> None:
                     media_type = "photo" if ext in PHOTO_EXTENSIONS else "video"
                     needs_exif = extract_exif and media_type == "photo" and ext in EXIF_ELIGIBLE_EXTENSIONS
 
-                    pending.append((
-                        root_id, full_path, folder, filename, ext, media_type,
-                        size, mtime, needs_exif,
-                    ))
+                    prev = existing_files.get(full_path)
+                    unchanged = (
+                        prev is not None
+                        and prev[0] == size
+                        and prev[1] == mtime
+                        and (not needs_exif or prev[2])
+                    )
+                    if not unchanged:
+                        pending.append((
+                            root_id, full_path, folder, filename, ext, media_type,
+                            size, mtime, needs_exif,
+                        ))
 
                     total_files += 1
                     total_bytes += size
