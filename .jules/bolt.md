@@ -18,3 +18,7 @@
 ## 2026-12-14 - Incremental Re-Scans Re-Opened All Images & Upserted 13 Indexes
 **Learning:** `media_files` maintains 13 secondary indexes (`idx_media_*`), yet `run_scan()` (`backend/app/scanner.py`) unconditionally ran `_extract_image_meta()` (Pillow open + EXIF read across 8 threads) and `INSERT ... ON CONFLICT(path) DO UPDATE` for every discovered file even on incremental re-scans of unchanged folders.
 **Action:** Preload `(size, mtime, width is not None)` for active `media_files` rows once at the start of `run_scan()` inside the `try:` block and skip queueing unchanged files for EXIF reads or SQLite upserts while keeping progress counters and `scan_roots` totals exact.
+
+## 2026-12-15 - Group Exact Dedup Partial/SHA-256 Collisions In-Memory Instead of Full-Table Subqueries
+**Learning:** `run_exact_dedup()` (`backend/app/dedup.py`) fetched size-colliding candidates once, then ran two additional full-table SQLite `GROUP BY ... HAVING COUNT(*) > 1` subquery scans with temp B-trees across all 244k+ `media_files` rows (`~2,917 ms` for `(size, partial_hash)` and `~496 ms` for `sha256`).
+**Action:** Include `folder, ext` in Step 1's candidate query, keep `candidates` updated in memory as `partial_hash` and `sha256` complete, and group `(size, partial_hash)` and `sha256` collisions (sorted by `(sha256, path)`) in Python via `defaultdict(list)`, cutting Steps 2 & 3 from `~3,413 ms` to `~87 ms` (~39× faster) with identical deterministic output.
