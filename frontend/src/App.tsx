@@ -71,6 +71,9 @@ export default function App() {
   const [mediaType, setMediaType] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const autoSelectRef = useRef<HTMLSelectElement | null>(null);
+  const sendTrashBtnRef = useRef<HTMLButtonElement | null>(null);
+  const cancelTrashBtnRef = useRef<HTMLButtonElement | null>(null);
+  const restoreTrashFocusRef = useRef(false);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const toastTimerRef = useRef<number | null>(null);
 
@@ -139,6 +142,15 @@ export default function App() {
     const id = window.setTimeout(() => setDebouncedSearch(search), 250);
     return () => window.clearTimeout(id);
   }, [search]);
+
+  useEffect(() => {
+    if (confirmTrash) {
+      cancelTrashBtnRef.current?.focus();
+    } else if (restoreTrashFocusRef.current) {
+      restoreTrashFocusRef.current = false;
+      sendTrashBtnRef.current?.focus();
+    }
+  }, [confirmTrash]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -528,11 +540,12 @@ export default function App() {
               )}
               {!bannerTask.running && (
                 <button
+                  type="button"
                   onClick={() => setBannerDismissed(true)}
-                  className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                  className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   aria-label="Dismiss status banner"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -974,7 +987,18 @@ export default function App() {
                   {cleanupLoading === 'quarantine' ? 'Moving to Quarantine...' : 'Move to Safe Quarantine'}
                 </button>
                 {confirmTrash ? (
-                  <div className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/60 bg-rose-950/60 px-2.5 py-1">
+                  <div
+                    role="group"
+                    aria-label="Confirm move to Recycle Bin"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && cleanupLoading === null) {
+                        e.preventDefault();
+                        restoreTrashFocusRef.current = true;
+                        setConfirmTrash(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/60 bg-rose-950/60 px-2.5 py-1"
+                  >
                     <span className="text-rose-200">Move {markedCount.toLocaleString()} to Recycle Bin?</span>
                     <button
                       type="button"
@@ -986,9 +1010,13 @@ export default function App() {
                       {cleanupLoading === 'trash' ? 'Moving...' : 'Confirm'}
                     </button>
                     <button
+                      ref={cancelTrashBtnRef}
                       type="button"
                       disabled={cleanupLoading !== null}
-                      onClick={() => setConfirmTrash(false)}
+                      onClick={() => {
+                        restoreTrashFocusRef.current = true;
+                        setConfirmTrash(false);
+                      }}
                       className="rounded-lg bg-zinc-800 px-2.5 py-1 font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     >
                       Cancel
@@ -996,6 +1024,7 @@ export default function App() {
                   </div>
                 ) : (
                   <button
+                    ref={sendTrashBtnRef}
                     type="button"
                     disabled={cleanupLoading !== null}
                     onClick={() => setConfirmTrash(true)}
@@ -1116,8 +1145,9 @@ export default function App() {
               >
                 <span>{listError}</span>
                 <button
+                  type="button"
                   onClick={refreshMainList}
-                  className="rounded-lg bg-rose-600/30 px-3 py-1.5 font-semibold text-rose-100 hover:bg-rose-600/50 transition"
+                  className="rounded-lg bg-rose-600/30 px-3 py-1.5 font-semibold text-rose-100 hover:bg-rose-600/50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                 >
                   Retry
                 </button>
@@ -1169,10 +1199,11 @@ export default function App() {
                     <div className="mt-5 flex gap-3">
                       {noIndexed ? (
                         <button
+                          type="button"
                           onClick={() => setScanOpen(true)}
-                          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+                          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                         >
-                          <FolderPlus className="h-4 w-4" /> Scan Folders
+                          <FolderPlus className="h-4 w-4" aria-hidden="true" /> Scan Folders
                         </button>
                       ) : hasFilters ? (
                         <button

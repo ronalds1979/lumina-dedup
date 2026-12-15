@@ -7,3 +7,7 @@
 ## 2026-11-27 - Non-Empty List Loading Feedback During Tab/Filter/Page Transitions
 **Learning:** Showing loading skeletons only when `groups.length === 0 && files.length === 0` leaves tab switches, filter changes, sorting, and pagination visually silent once results are already on screen, making slow queries feel unresponsive.
 **Action:** Pair `aria-busy={listLoading}` on the workspace tabpanel with an inline `role="status"` updating indicator and dimmed list opacity (`opacity-60`) whenever `listLoading` is true with existing items.
+
+## 2026-12-15 - Preserving Keyboard Focus Across Inline Confirmation Swaps
+**Learning:** Replacing a trigger button (`Send to Recycle Bin`) inline with a `Confirm`/`Cancel` group unmounts the focused element both when entering confirmation and when cancelling, dropping keyboard focus to `document.body`.
+**Action:** Pair inline destructive confirmation groups (`role="group"` + `Escape` to cancel) with refs on the non-destructive default (`Cancel`) and original trigger button so focus moves safely in both directions.
