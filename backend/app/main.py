@@ -84,6 +84,9 @@ async def security_middleware(request: Request, call_next):
                 return JSONResponse(status_code=403, content={"detail": "Missing required X-Requested-With header"})
 
     response = await call_next(request)
+    if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+        # 🛡️ Sentinel: Prevent browsers/proxies from caching sensitive settings, CSV reports, or raw media on disk
+        response.headers.setdefault("Cache-Control", "private, no-store")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "same-origin")

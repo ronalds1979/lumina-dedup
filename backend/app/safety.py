@@ -26,6 +26,9 @@ def is_unsafe_local_path(path: str) -> bool:
     # os.lstat() check covering both POSIX symlinks (S_ISLNK) and Windows junctions/reparse points.
     reparse_attr = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
     curr = os.path.abspath(path)
+    # 🛡️ Sentinel: Re-check UNC/device prefixes after abspath (guards relative paths when CWD is a UNC share)
+    if curr.replace("/", "\\").startswith(("\\\\", "\\??\\")):
+        return True
     visited: set[str] = set()
     while curr and curr not in visited:
         visited.add(curr)

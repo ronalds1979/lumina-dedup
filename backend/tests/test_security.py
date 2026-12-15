@@ -353,6 +353,26 @@ class TestNestedJunctionAndSemanticLimitSecurity(unittest.TestCase):
             else:
                 os.environ["TEST_SECRET_HOST_VAR"] = prev_secret
 
+    def test_api_responses_set_no_store_and_is_unsafe_blocks_post_abspath_unc(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from app.main import app
+        from app.safety import is_unsafe_local_path
+
+        with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+            settings_res = client.get("/api/settings", headers={"Host": "127.0.0.1:8000"})
+            self.assertEqual(settings_res.status_code, 200)
+            self.assertEqual(settings_res.headers.get("cache-control"), "private, no-store")
+
+            csv_res = client.get("/api/export/csv?scope=groups&approach=all", headers={"Host": "127.0.0.1:8000"})
+            self.assertEqual(csv_res.status_code, 200)
+            self.assertEqual(csv_res.headers.get("cache-control"), "private, no-store")
+
+        with patch("app.safety.os.path.abspath", return_value=r"\\attacker.example\share\photo.jpg"), patch(
+            "app.safety.os.lstat", side_effect=AssertionError("os.lstat should not run on UNC paths")
+        ):
+            self.assertTrue(is_unsafe_local_path("relative_photo.jpg"))
+
 
 if __name__ == "__main__":
     unittest.main()
