@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Sparkles, X, CheckCircle2 } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Loader2, Sparkles, X, CheckCircle2 } from 'lucide-react';
 import { api } from '../api';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
@@ -106,6 +106,8 @@ export const SettingsModal: React.FC<Props> = ({ open, onClose, onSaved }) => {
                 id="gemini-api-key"
                 type={showKey ? 'text' : 'password'}
                 autoComplete="off"
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'settings-api-error' : undefined}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder="AIzaSy... (stored locally in .env)"
@@ -127,7 +129,7 @@ export const SettingsModal: React.FC<Props> = ({ open, onClose, onSaved }) => {
           </div>
 
           {error && (
-            <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm text-red-300">
+            <div id="settings-api-error" role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm text-red-300">
               {error}
             </div>
           )}
@@ -144,8 +146,10 @@ export const SettingsModal: React.FC<Props> = ({ open, onClose, onSaved }) => {
           <button
             type="submit"
             disabled={saving || !apiKey.trim()}
-            className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+            aria-busy={saving}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
           >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             {saving ? 'Saving...' : 'Save Key'}
           </button>
         </div>

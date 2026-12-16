@@ -228,7 +228,10 @@ export const ScanModal: React.FC<Props> = ({ open, onClose, onStarted, existingR
               <>
                 <button
                   type="button"
-                  onClick={() => setTrackingScan(false)}
+                  onClick={() => {
+                    setTrackingScan(false);
+                    requestAnimationFrame(() => pathsRef.current?.focus());
+                  }}
                   className="rounded-xl px-4 py-2 text-sm font-medium text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 >
                   Scan Another Folder
