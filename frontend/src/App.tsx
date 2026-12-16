@@ -541,7 +541,10 @@ export default function App() {
               {!bannerTask.running && (
                 <button
                   type="button"
-                  onClick={() => setBannerDismissed(true)}
+                  onClick={() => {
+                    setBannerDismissed(true);
+                    tabRefs.current[tab]?.focus();
+                  }}
                   className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   aria-label="Dismiss status banner"
                 >
@@ -607,7 +610,17 @@ export default function App() {
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">By Extension</span>
               {selectedExt && (
-                <button onClick={() => setSelectedExt('')} className="text-[11px] text-indigo-400 hover:underline">
+                <button
+                  type="button"
+                  aria-label="Clear extension filter"
+                  onClick={() => {
+                    setSelectedExt('');
+                    setGroupPage(1);
+                    setFilePage(1);
+                    searchInputRef.current?.focus();
+                  }}
+                  className="rounded px-1 text-[11px] text-indigo-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
                   Clear
                 </button>
               )}
@@ -640,7 +653,17 @@ export default function App() {
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Folders (Top Space)</span>
               {selectedFolder && (
-                <button onClick={() => setSelectedFolder('')} className="text-[11px] text-indigo-400 hover:underline">
+                <button
+                  type="button"
+                  aria-label="Clear folder filter"
+                  onClick={() => {
+                    setSelectedFolder('');
+                    setGroupPage(1);
+                    setFilePage(1);
+                    searchInputRef.current?.focus();
+                  }}
+                  className="rounded px-1 text-[11px] text-indigo-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
                   All Folders
                 </button>
               )}
@@ -1302,7 +1325,10 @@ export default function App() {
           <span>{toast.message}</span>
           <button
             type="button"
-            onClick={dismissToast}
+            onClick={() => {
+              dismissToast();
+              searchInputRef.current?.focus();
+            }}
             aria-label="Dismiss notification"
             className="rounded-md p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
