@@ -373,6 +373,27 @@ class TestNestedJunctionAndSemanticLimitSecurity(unittest.TestCase):
         ):
             self.assertTrue(is_unsafe_local_path("relative_photo.jpg"))
 
+    def test_safe_relative_dest_blocks_unc_and_reparse_quarantine_dirs(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from app.safety import _safe_relative_dest
+
+        with self.assertRaises(ValueError):
+            _safe_relative_dest(r"D:\Photos\a.jpg", Path(r"\\attacker.example\share\batch_1"))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            batch_dir = Path(tmpdir) / "batch_1"
+            reparse_stat = type("S", (), {"st_mode": 0o040755, "st_file_attributes": 0x400})()
+            normal_stat = type("S", (), {"st_mode": 0o040755, "st_file_attributes": 0x10})()
+            with patch("app.safety.stat.FILE_ATTRIBUTE_REPARSE_POINT", 0x400, create=True), patch(
+                "app.safety.os.lstat",
+                side_effect=lambda p: reparse_stat if os.path.abspath(p) == os.path.abspath(str(batch_dir)) else normal_stat,
+            ):
+                with self.assertRaises(ValueError):
+                    _safe_relative_dest(r"D:\Photos\a.jpg", batch_dir)
+
 
 if __name__ == "__main__":
     unittest.main()

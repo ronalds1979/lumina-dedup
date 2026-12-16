@@ -44,3 +44,8 @@
 **Vulnerability:** `security_middleware()` (`backend/app/main.py`) did not set `Cache-Control: private, no-store` on `/api/*` responses (leaving `/api/settings`, `/api/export/csv`, and `/api/media/{id}/raw` cacheable), and `is_unsafe_local_path()` (`backend/app/safety.py`) only checked UNC prefixes before `os.path.abspath()`.
 **Learning:** Without a default `Cache-Control: private, no-store` header, sensitive local metadata/settings/exports can be persisted in browser caches, and resolving a relative path via `os.path.abspath()` under a UNC CWD produces a UNC path that triggers outbound SMB `os.lstat()` calls.
 **Prevention:** Apply `response.headers.setdefault("Cache-Control", "private, no-store")` for `/api/*` (preserving explicit thumbnail caching) and re-check UNC/device prefixes after `os.path.abspath()` in `is_unsafe_local_path()`.
+
+## 2026-12-16 - Quarantine Destination Symlink/Junction Escape & Dangling Symlink Collision
+**Vulnerability:** `_safe_relative_dest()` (`backend/app/safety.py`) checked `dest.resolve().is_relative_to(batch_dir.resolve())` without validating `batch_dir` or `dest` through `is_unsafe_local_path()`, and used `dest.exists()` instead of `os.path.lexists(dest)` before moving files into quarantine.
+**Learning:** When `batch_dir` or an ancestor directory is a symlink or NTFS junction, both `batch_dir.resolve()` and `dest.resolve()` resolve through the same reparse target so `is_relative_to()` still returns `True`, while `dest.exists()` misses dangling symlinks at the destination path.
+**Prevention:** Gate both `batch_dir` and `dest` with `is_unsafe_local_path()` before and after directory creation in `_safe_relative_dest()`, and use `os.path.lexists()` for collision detection.

@@ -48,16 +48,21 @@ def is_unsafe_local_path(path: str) -> bool:
 
 
 def _safe_relative_dest(original_path: str, batch_dir: Path) -> Path:
+    # 🛡️ Sentinel: Reject UNC/device paths, symlinks, and NTFS junctions in quarantine root/batch lineage before resolving or creating directories
+    if is_unsafe_local_path(str(batch_dir)):
+        raise ValueError(f"Unsafe or reparse-point quarantine directory: {batch_dir}")
     p = Path(original_path)
     drive = p.drive.replace(":", "") if p.drive else "root"
     parts = [part for part in p.parts if part not in (p.anchor, p.drive, "\\", "/")]
     if not parts or any(part == ".." for part in parts):
         raise ValueError(f"Unsafe path traversal segment in original_path: {original_path}")
     dest = batch_dir / drive / Path(*parts)
-    if not dest.resolve().is_relative_to(batch_dir.resolve()):
+    if is_unsafe_local_path(str(dest)) or not dest.resolve().is_relative_to(batch_dir.resolve()):
         raise ValueError(f"Destination escapes quarantine directory: {dest}")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists():
+    if is_unsafe_local_path(str(dest)):
+        raise ValueError(f"Destination traverses reparse point in quarantine directory: {dest}")
+    if os.path.lexists(dest):
         stem = dest.stem
         ext = dest.suffix
         dest = dest.with_name(f"{stem}_{uuid.uuid4().hex[:6]}{ext}")
