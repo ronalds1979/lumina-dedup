@@ -1,7 +1,13 @@
+import atexit
 import sqlite3
+import threading
 from contextlib import contextmanager
 from typing import Iterator
 from .config import DB_PATH
+
+_thread_local = threading.local()
+_pooled_lock = threading.Lock()
+_pooled_conns: set[sqlite3.Connection] = set()
 
 
 def _configure_connection(conn: sqlite3.Connection) -> None:
@@ -19,17 +25,80 @@ def get_connection() -> sqlite3.Connection:
     return conn
 
 
+def close_cached_connections() -> None:
+    """Close all thread-local pooled SQLite connections (e.g., on shutdown or DB_PATH switch in tests)."""
+    with _pooled_lock:
+        conns = list(_pooled_conns)
+        _pooled_conns.clear()
+    for conn in conns:
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+    _thread_local.conn = None
+    _thread_local.db_path = None
+    _thread_local.in_use = False
+
+
+atexit.register(close_cached_connections)
+
+
+def _acquire_thread_connection() -> tuple[sqlite3.Connection, bool]:
+    """Return (conn, owns_connection) reusing the thread-local connection when idle for the same DB_PATH."""
+    target_path = str(DB_PATH)
+    if getattr(_thread_local, "in_use", False):
+        return get_connection(), True
+
+    conn = getattr(_thread_local, "conn", None)
+    cached_path = getattr(_thread_local, "db_path", None)
+    if conn is not None:
+        try:
+            # Verify the cached connection wasn't closed externally and still targets the active DB_PATH
+            _ = conn.in_transaction
+            if cached_path == target_path:
+                return conn, False
+        except sqlite3.Error:
+            pass
+        with _pooled_lock:
+            _pooled_conns.discard(conn)
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+        _thread_local.conn = None
+        _thread_local.db_path = None
+
+    conn = get_connection()
+    _thread_local.conn = conn
+    _thread_local.db_path = target_path
+    with _pooled_lock:
+        _pooled_conns.add(conn)
+    return conn, False
+
+
 @contextmanager
 def db_session() -> Iterator[sqlite3.Connection]:
-    conn = get_connection()
+    # ⚡ Bolt: Reuse a per-thread SQLite connection across requests so 5 PRAGMAs (including WAL mode)
+    # don't re-run on every query and the 64 MB page cache (-65536) stays warm between requests.
+    conn, owns_connection = _acquire_thread_connection()
+    if not owns_connection:
+        _thread_local.in_use = True
     try:
         yield conn
-        conn.commit()
+        if conn.in_transaction:
+            conn.commit()
     except Exception:
-        conn.rollback()
+        try:
+            if conn.in_transaction:
+                conn.rollback()
+        except sqlite3.Error:
+            pass
         raise
     finally:
-        conn.close()
+        if owns_connection:
+            conn.close()
+        else:
+            _thread_local.in_use = False
 
 
 def init_db() -> None:

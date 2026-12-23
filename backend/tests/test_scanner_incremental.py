@@ -20,6 +20,7 @@ class TestIncrementalScanner(unittest.TestCase):
         database.init_db()
 
     def tearDown(self):
+        database.close_cached_connections()
         database.DB_PATH = self._orig_db_path
         self._tmpdir.cleanup()
 
