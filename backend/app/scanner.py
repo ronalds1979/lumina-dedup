@@ -11,6 +11,7 @@ from PIL import Image, ExifTags
 
 from .config import ALL_MEDIA_EXTENSIONS, BASE_DIR, DATA_DIR, DEFAULT_QUARANTINE_DIR, PHOTO_EXTENSIONS, VIDEO_EXTENSIONS
 from .database import db_session
+from .safety import is_unsafe_local_path
 from . import media_utils  # noqa: F401 - applies Image.MAX_IMAGE_PIXELS guard
 
 logger = logging.getLogger(__name__)
@@ -53,7 +54,7 @@ def _is_system_root(resolved: Path) -> bool:
 
 def validate_scan_root(raw_path: str) -> str:
     """Validate a user-supplied scan root against UNC leaks, reparse traversal, and protected dirs."""
-    # 🛡️ Sentinel: Normalize slashes before checking UNC/device prefixes and walk full lineage for junctions/symlinks
+    # 🛡️ Sentinel: Normalize slashes and resolve absolute path before lstat so relative paths under a UNC CWD cannot trigger SMB leaks
     p = (raw_path or "").strip()
     if not p or "\x00" in p:
         raise ValueError(f"Network or device paths are not allowed: {raw_path}")
@@ -62,29 +63,32 @@ def validate_scan_root(raw_path: str) -> str:
         raise ValueError(f"Network or device paths are not allowed: {raw_path}")
     if os.name == "nt" and len(p) == 2 and p[0].isalpha() and p[1] == ":":
         p = p + "\\"
+    abs_p = p if (os.name == "nt" and len(p) == 3 and p[1:3] == ":\\") else os.path.abspath(p)
+    if abs_p.replace("/", "\\").startswith(("\\\\", "\\??\\")):
+        raise ValueError(f"Network or device paths are not allowed: {raw_path}")
     reparse_attr = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
     try:
-        lst = os.lstat(p)
+        lst = os.lstat(abs_p)
     except OSError as exc:
         raise ValueError(f"Invalid scan directory: {raw_path}") from exc
-    curr = p if (os.name == "nt" and len(p) == 3 and p[1:3] == ":\\") else os.path.abspath(p)
+    curr = abs_p
     visited: set[str] = set()
     while curr and curr not in visited:
         visited.add(curr)
         try:
             # ⚡ Bolt: Reuse single os.lstat() per directory level instead of islink + isjunction + lstat
-            cur_lst = lst if curr == p else os.lstat(curr)
+            cur_lst = lst if curr == abs_p else os.lstat(curr)
             if stat.S_ISLNK(getattr(cur_lst, "st_mode", 0)) or (
                 reparse_attr and (getattr(cur_lst, "st_file_attributes", 0) & reparse_attr)
             ):
                 raise ValueError(f"Reparse-point scan roots are not allowed: {raw_path}")
-        except OSError:
-            pass
+        except OSError as exc:
+            raise ValueError(f"Invalid scan directory: {raw_path}") from exc
         parent = os.path.dirname(curr)
         if parent == curr:
             break
         curr = parent
-    resolved = Path(p).resolve()
+    resolved = Path(abs_p).resolve()
     if not resolved.is_dir():
         raise ValueError(f"Non-directory paths are not allowed: {raw_path}")
     if _is_system_root(resolved):
@@ -131,6 +135,8 @@ _scan_lock = threading.Lock()
 
 
 def _extract_image_meta(path: str) -> tuple[Optional[int], Optional[int], Optional[str], Optional[str]]:
+    if is_unsafe_local_path(path):
+        return None, None, None, None
     try:
         with Image.open(path) as img:
             width, height = img.size
@@ -183,7 +189,7 @@ def _walk_media(root_path: str):
                             stack.append(entry.path)
                     elif entry.is_file(follow_symlinks=False):
                         ext = os.path.splitext(name_lower)[1]
-                        if ext in ALL_MEDIA_EXTENSIONS:
+                        if ext in ALL_MEDIA_EXTENSIONS and not _is_reparse_dir(entry.path):
                             yield entry, ext
         except (PermissionError, OSError):
             continue

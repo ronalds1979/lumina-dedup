@@ -394,6 +394,31 @@ class TestNestedJunctionAndSemanticLimitSecurity(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     _safe_relative_dest(r"D:\Photos\a.jpg", batch_dir)
 
+    def test_validate_scan_root_blocks_post_abspath_unc_and_scanner_skips_file_reparse(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from app.scanner import _extract_image_meta, _walk_media, validate_scan_root
+
+        with patch("app.scanner.os.path.abspath", return_value=r"\\attacker.example\share\photos"), patch(
+            "app.scanner.os.lstat", side_effect=AssertionError("os.lstat should not run on UNC paths")
+        ):
+            with self.assertRaises(ValueError):
+                validate_scan_root("relative_photos")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            img = Path(tmpdir) / "photo.jpg"
+            img.write_bytes(b"fake")
+            reparse_stat = type("S", (), {"st_mode": 0o100644, "st_file_attributes": 0x400})()
+            normal_stat = type("S", (), {"st_mode": 0o040755, "st_file_attributes": 0x10})()
+            with patch("app.scanner.stat.FILE_ATTRIBUTE_REPARSE_POINT", 0x400, create=True), patch(
+                "app.scanner.os.lstat",
+                side_effect=lambda p: reparse_stat if os.path.abspath(p) == os.path.abspath(str(img)) else normal_stat,
+            ):
+                self.assertEqual(list(_walk_media(tmpdir)), [])
+                self.assertEqual(_extract_image_meta(str(img)), (None, None, None, None))
+
 
 if __name__ == "__main__":
     unittest.main()
