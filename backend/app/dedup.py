@@ -6,6 +6,7 @@ import threading
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from operator import itemgetter
 from typing import Optional
 
 import imagehash
@@ -83,6 +84,44 @@ def _build_hash_bands(max_distance: int) -> list[tuple[int, int]]:
         bands.append((shift, (1 << width) - 1))
         shift += width
     return bands
+
+
+def _insert_duplicate_groups(
+    conn,
+    approach: str,
+    group_specs: list[tuple[str, int, int, int, str, str, float, list[tuple[int, float]]]],
+) -> None:
+    """Persist duplicate groups and members using chunked multi-row INSERT ... RETURNING id."""
+    if not group_specs:
+        return
+    # ⚡ Bolt: Batch multi-row INSERT ... RETURNING id (500 rows/chunk = 4,000 params) plus one
+    # executemany() for members instead of 2N per-group SQLite calls across up to 50k+ groups.
+    base_sql = (
+        "INSERT INTO duplicate_groups ("
+        "approach, signature, file_count, total_size, reclaimable_size, "
+        "primary_folder, primary_ext, created_at"
+        ") VALUES "
+    )
+    row_sql = "(?, ?, ?, ?, ?, ?, ?, ?)"
+    all_members: list[tuple[int, int, float]] = []
+    for start in range(0, len(group_specs), 500):
+        chunk = group_specs[start : start + 500]
+        params: list = []
+        for spec in chunk:
+            params.extend((approach, spec[0], spec[1], spec[2], spec[3], spec[4], spec[5], spec[6]))
+        placeholders = ",".join([row_sql] * len(chunk))
+        ids = [
+            row[0]
+            for row in conn.execute(f"{base_sql}{placeholders} RETURNING id", params).fetchall()
+        ]
+        for gid, spec in zip(ids, chunk):
+            for fid, sim in spec[7]:
+                all_members.append((gid, fid, sim))
+    if all_members:
+        conn.executemany(
+            "INSERT INTO duplicate_group_members (group_id, file_id, similarity) VALUES (?, ?, ?)",
+            all_members,
+        )
 
 
 def run_exact_dedup() -> None:
@@ -198,24 +237,23 @@ def run_exact_dedup() -> None:
                 bucket.sort(key=lambda x: x["path"])
                 grouped[sha] = bucket
 
+        group_specs = []
+        for sha, items in grouped.items():
+            total_sz = sum(x["size"] for x in items)
+            reclaimable = total_sz - max(x["size"] for x in items)
+            group_specs.append((
+                sha,
+                len(items),
+                total_sz,
+                reclaimable,
+                items[0]["folder"],
+                items[0]["ext"],
+                now,
+                [(x["id"], 1.0) for x in items],
+            ))
+
         with db_session() as conn:
-            for sha, items in grouped.items():
-                total_sz = sum(x["size"] for x in items)
-                reclaimable = total_sz - max(x["size"] for x in items)
-                cur = conn.execute(
-                    """
-                    INSERT INTO duplicate_groups (
-                        approach, signature, file_count, total_size, reclaimable_size,
-                        primary_folder, primary_ext, created_at
-                    ) VALUES ('exact', ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (sha, len(items), total_sz, reclaimable, items[0]["folder"], items[0]["ext"], now),
-                )
-                gid = cur.lastrowid
-                conn.executemany(
-                    "INSERT INTO duplicate_group_members (group_id, file_id, similarity) VALUES (?, ?, 1.0)",
-                    [(gid, x["id"]) for x in items],
-                )
+            _insert_duplicate_groups(conn, "exact", group_specs)
 
         dedup_progress.phase = "completed"
         dedup_progress.message = f"Exact dedup complete: {len(grouped):,} duplicate groups found."
@@ -376,43 +414,34 @@ def run_visual_dedup(max_distance: int = 5) -> None:
             clusters[find(i)].append(i)
 
         now = time.time()
-        group_count = 0
+        group_specs = []
+        for member_indices in clusters.values():
+            if len(member_indices) < 2:
+                continue
+            anchor_ph = items[member_indices[0]][4]
+            total_sz = sum(items[idx][3] for idx in member_indices)
+            max_sz = max(items[idx][3] for idx in member_indices)
+            member_rows = [
+                (
+                    items[idx][0],
+                    round(max(0.0, 1.0 - (anchor_ph ^ items[idx][4]).bit_count() / 64.0), 3),
+                )
+                for idx in member_indices
+            ]
+            group_specs.append((
+                hex(anchor_ph),
+                len(member_indices),
+                total_sz,
+                total_sz - max_sz,
+                items[member_indices[0]][1],
+                items[member_indices[0]][2],
+                now,
+                member_rows,
+            ))
+
+        group_count = len(group_specs)
         with db_session() as conn:
-            for root_i, member_indices in clusters.items():
-                if len(member_indices) < 2:
-                    continue
-                group_count += 1
-                anchor_ph = items[member_indices[0]][4]
-                total_sz = sum(items[idx][3] for idx in member_indices)
-                max_sz = max(items[idx][3] for idx in member_indices)
-                reclaimable = total_sz - max_sz
-                cur = conn.execute(
-                    """
-                    INSERT INTO duplicate_groups (
-                        approach, signature, file_count, total_size, reclaimable_size,
-                        primary_folder, primary_ext, created_at
-                    ) VALUES ('visual', ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        hex(anchor_ph),
-                        len(member_indices),
-                        total_sz,
-                        reclaimable,
-                        items[member_indices[0]][1],
-                        items[member_indices[0]][2],
-                        now,
-                    ),
-                )
-                gid = cur.lastrowid
-                member_rows = []
-                for idx in member_indices:
-                    dist = (anchor_ph ^ items[idx][4]).bit_count()
-                    sim = round(max(0.0, 1.0 - dist / 64.0), 3)
-                    member_rows.append((gid, items[idx][0], sim))
-                conn.executemany(
-                    "INSERT INTO duplicate_group_members (group_id, file_id, similarity) VALUES (?, ?, ?)",
-                    member_rows,
-                )
+            _insert_duplicate_groups(conn, "visual", group_specs)
 
         dedup_progress.phase = "completed"
         dedup_progress.message = f"Visual dedup complete: {group_count:,} similar groups found."
@@ -444,79 +473,71 @@ def run_burst_dedup(window_seconds: float = 3.0) -> None:
     try:
         with db_session() as conn:
             conn.execute("DELETE FROM duplicate_groups WHERE approach = 'burst'")
-            rows = conn.execute(
-                """
-                SELECT id, folder, filename, ext, size, mtime
-                FROM media_files
-                WHERE status = 'active'
-                ORDER BY folder, mtime
-                """
+            # ⚡ Bolt: Fetch plain tuples without SQL ORDER BY (avoids a full-library temp B-tree
+            # sort and 285k sqlite3.Row wrappers); we only sort remaining burst candidates per folder.
+            cur = conn.cursor()
+            cur.row_factory = None
+            rows = cur.execute(
+                "SELECT id, folder, filename, ext, size, mtime FROM media_files WHERE status = 'active'"
             ).fetchall()
 
-        # Group by normalized stem within folder
-        stem_groups: dict[tuple[str, str], list] = defaultdict(list)
-        for r in rows:
-            stem = os.path.splitext(r["filename"])[0]
-            clean_stem = STEM_CLEAN_RE.sub("", stem).lower()
-            stem_groups[(r["folder"], clean_stem)].append(r)
+        by_folder: dict[str, list[tuple[int, str, str, str, int, float]]] = defaultdict(list)
+        for row in rows:
+            by_folder[row[1]].append(row)
 
-        # Also group time-adjacent photos in the same folder
-        by_folder: dict[str, list] = defaultdict(list)
-        for r in rows:
-            by_folder[r["folder"]].append(r)
+        re_sub = STEM_CLEAN_RE.sub
+        mtime_key = itemgetter(5)
+        clusters: list[list[tuple[int, str, str, str, int, float]]] = []
 
-        clusters: list[list] = []
-        used_ids: set[int] = set()
-
-        for (_, _), grp in stem_groups.items():
-            if len(grp) >= 2:
-                clusters.append(grp)
-                for item in grp:
-                    used_ids.add(item["id"])
-
-        for folder, flist in by_folder.items():
-            current_burst: list = []
+        for flist in by_folder.values():
+            if len(flist) < 2:
+                continue
+            stem_groups: dict[str, list[tuple[int, str, str, str, int, float]]] = defaultdict(list)
             for item in flist:
-                if item["id"] in used_ids:
-                    continue
-                if not current_burst:
-                    current_burst = [item]
-                elif abs(item["mtime"] - current_burst[-1]["mtime"]) <= window_seconds:
-                    current_burst.append(item)
+                fn = item[2]
+                # ⚡ Bolt: Slice cached extension boundary instead of calling os.path.splitext() 285k times.
+                dot = fn.rfind(".")
+                stem = fn[:dot] if dot > 0 else fn
+                stem_groups[re_sub("", stem).lower()].append(item)
+
+            remaining: list[tuple[int, str, str, str, int, float]] = []
+            for grp in stem_groups.values():
+                if len(grp) >= 2:
+                    grp.sort(key=mtime_key)
+                    clusters.append(grp)
                 else:
-                    if len(current_burst) >= 2:
-                        clusters.append(current_burst)
-                    current_burst = [item]
-            if len(current_burst) >= 2:
-                clusters.append(current_burst)
+                    remaining.append(grp[0])
+
+            if len(remaining) >= 2:
+                remaining.sort(key=mtime_key)
+                current_burst = [remaining[0]]
+                for item in remaining[1:]:
+                    if abs(item[5] - current_burst[-1][5]) <= window_seconds:
+                        current_burst.append(item)
+                    else:
+                        if len(current_burst) >= 2:
+                            clusters.append(current_burst)
+                        current_burst = [item]
+                if len(current_burst) >= 2:
+                    clusters.append(current_burst)
 
         now = time.time()
+        group_specs = []
+        for idx, grp in enumerate(clusters):
+            total_sz = sum(x[4] for x in grp)
+            max_sz = max(x[4] for x in grp)
+            group_specs.append((
+                f"burst-{idx}",
+                len(grp),
+                total_sz,
+                total_sz - max_sz,
+                grp[0][1],
+                grp[0][3],
+                now,
+                [(x[0], 0.9) for x in grp],
+            ))
         with db_session() as conn:
-            for idx, grp in enumerate(clusters):
-                total_sz = sum(x["size"] for x in grp)
-                reclaimable = total_sz - max(x["size"] for x in grp)
-                cur = conn.execute(
-                    """
-                    INSERT INTO duplicate_groups (
-                        approach, signature, file_count, total_size, reclaimable_size,
-                        primary_folder, primary_ext, created_at
-                    ) VALUES ('burst', ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        f"burst-{idx}",
-                        len(grp),
-                        total_sz,
-                        reclaimable,
-                        grp[0]["folder"],
-                        grp[0]["ext"],
-                        now,
-                    ),
-                )
-                gid = cur.lastrowid
-                conn.executemany(
-                    "INSERT INTO duplicate_group_members (group_id, file_id, similarity) VALUES (?, ?, 0.9)",
-                    [(gid, x["id"]) for x in grp],
-                )
+            _insert_duplicate_groups(conn, "burst", group_specs)
 
         dedup_progress.phase = "completed"
         dedup_progress.message = f"Burst & pattern clustering complete: {len(clusters):,} groups found."
