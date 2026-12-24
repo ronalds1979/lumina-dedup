@@ -75,6 +75,8 @@ export default function App() {
   const cancelTrashBtnRef = useRef<HTMLButtonElement | null>(null);
   const restoreTrashFocusRef = useRef(false);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const listRetryBtnRef = useRef<HTMLButtonElement | null>(null);
+  const listRetriedRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
 
   // Ordering
@@ -235,6 +237,16 @@ export default function App() {
   useEffect(() => {
     refreshMainList();
   }, [refreshMainList]);
+
+  useEffect(() => {
+    if (!listRetriedRef.current || listLoading) return;
+    listRetriedRef.current = false;
+    if (listError) {
+      listRetryBtnRef.current?.focus();
+    } else {
+      searchInputRef.current?.focus();
+    }
+  }, [listLoading, listError]);
 
   // Poll background tasks & detect completion transitions
   const pollTasks = useCallback(async () => {
@@ -1168,11 +1180,17 @@ export default function App() {
               >
                 <span>{listError}</span>
                 <button
+                  ref={listRetryBtnRef}
                   type="button"
-                  onClick={refreshMainList}
-                  className="rounded-lg bg-rose-600/30 px-3 py-1.5 font-semibold text-rose-100 hover:bg-rose-600/50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                  disabled={listLoading}
+                  aria-busy={listLoading}
+                  onClick={() => {
+                    listRetriedRef.current = true;
+                    void refreshMainList();
+                  }}
+                  className="rounded-lg bg-rose-600/30 px-3 py-1.5 font-semibold text-rose-100 hover:bg-rose-600/50 disabled:opacity-50 disabled:cursor-not-allowed transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                 >
-                  Retry
+                  {listLoading ? 'Retrying...' : 'Retry'}
                 </button>
               </div>
             ) : listLoading && groups.length === 0 && files.length === 0 ? (
