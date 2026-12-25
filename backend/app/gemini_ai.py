@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import os
+import re
 import threading
 import time
 from typing import Optional
@@ -32,10 +33,26 @@ ALLOWED_GEMINI_MODELS = frozenset({
 })
 
 
+GEMINI_HTTP_TIMEOUT_MS = 60_000
+GEMINI_INTERACTION_TIMEOUT_SECONDS = 60.0
+_SAFE_INTERACTION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,256}$")
+
+
 def validate_gemini_model(model: str) -> str:
     if model not in ALLOWED_GEMINI_MODELS:
         raise ValueError(f"Unsupported Gemini model: {model}")
     return model
+
+
+def validate_interaction_id(interaction_id: Optional[str]) -> Optional[str]:
+    if interaction_id is None:
+        return None
+    cleaned = interaction_id.strip()
+    if not cleaned:
+        return None
+    if not _SAFE_INTERACTION_ID_RE.fullmatch(cleaned):
+        raise ValueError("Invalid previous_interaction_id format.")
+    return cleaned
 
 
 def escape_like(value: str) -> str:
@@ -46,7 +63,11 @@ def _get_client() -> genai.Client:
     api_key = get_gemini_api_key()
     if not api_key:
         raise ValueError("GEMINI_API_KEY is not configured. Add your Gemini API key in Settings.")
-    return genai.Client(api_key=api_key)
+    # 🛡️ Sentinel: Configure explicit SDK HTTP timeout so stalled Gemini calls cannot wedge workers
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(timeout=GEMINI_HTTP_TIMEOUT_MS),
+    )
 
 
 def _encode_image_b64(path: str, max_dim: int = 768) -> Optional[str]:
@@ -88,6 +109,7 @@ def analyze_duplicate_group(
     duplicate/burst photos side-by-side and pick the sharpest, highest-quality keeper.
     """
     validate_gemini_model(model)
+    safe_prev_id = validate_interaction_id(previous_interaction_id)
     client = _get_client()
 
     with db_session() as conn:
@@ -160,6 +182,7 @@ def analyze_duplicate_group(
         model=model,
         input=content_parts,
         generation_config={"temperature": 0.1, "max_output_tokens": 1024},
+        timeout=GEMINI_INTERACTION_TIMEOUT_SECONDS,
     )
 
     raw_text = (interaction.output_text or "").strip()
@@ -383,6 +406,7 @@ def copilot_chat(
     Stateful Gemini AI Cleanup Copilot aware of the user's live 285k-file library stats.
     """
     validate_gemini_model(model)
+    safe_prev_id = validate_interaction_id(previous_interaction_id)
     client = _get_client()
 
     with db_session() as conn:
@@ -439,13 +463,16 @@ def copilot_chat(
         "Always emphasize safe Quarantine / Recycle Bin workflows over permanent deletion."
     )
 
+    # 🛡️ Sentinel: Enforce output token and HTTP timeout limits on Copilot calls to prevent billing/thread exhaustion
     kwargs: dict = {
         "model": model,
         "input": f"{context_summary}\n\nUSER QUESTION: {message}",
         "system_instruction": system_instruction,
+        "generation_config": {"max_output_tokens": 2048},
+        "timeout": GEMINI_INTERACTION_TIMEOUT_SECONDS,
     }
-    if previous_interaction_id:
-        kwargs["previous_interaction_id"] = previous_interaction_id
+    if safe_prev_id:
+        kwargs["previous_interaction_id"] = safe_prev_id
 
     interaction = client.interactions.create(**kwargs)
     return {

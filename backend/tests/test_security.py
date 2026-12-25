@@ -419,6 +419,60 @@ class TestNestedJunctionAndSemanticLimitSecurity(unittest.TestCase):
                 self.assertEqual(list(_walk_media(tmpdir)), [])
                 self.assertEqual(_extract_image_meta(str(img)), (None, None, None, None))
 
+    def test_gemini_client_and_copilot_enforce_timeout_token_and_id_bounds(self):
+        from contextlib import contextmanager
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from app import gemini_ai
+
+        with (
+            patch("app.gemini_ai.get_gemini_api_key", return_value="AIzaSyDummyKey_12345"),
+            patch("app.gemini_ai.genai.Client") as mock_client_cls,
+        ):
+            gemini_ai._get_client()
+            mock_client_cls.assert_called_once()
+            _, client_kwargs = mock_client_cls.call_args
+            self.assertEqual(client_kwargs["http_options"].timeout, gemini_ai.GEMINI_HTTP_TIMEOUT_MS)
+
+        for bad_id in ("bad\nid", "bad id with spaces", "../escape"):
+            with self.assertRaises(ValueError):
+                gemini_ai.validate_interaction_id(bad_id)
+
+        class _FakeConn:
+            def execute(self, sql, *_args):
+                class _R:
+                    def fetchone(self_inner):
+                        return {"total_files": 0, "total_bytes": 0, "photos": 0, "videos": 0}
+
+                    def fetchall(self_inner):
+                        return []
+
+                return _R()
+
+        @contextmanager
+        def _fake_db():
+            yield _FakeConn()
+
+        captured = {}
+
+        class _FakeClient:
+            class _Interactions:
+                def create(self, **kwargs):
+                    captured.update(kwargs)
+                    return SimpleNamespace(id="int_123", output_text="ok")
+
+            interactions = _Interactions()
+
+        with (
+            patch("app.gemini_ai._get_client", return_value=_FakeClient()),
+            patch("app.gemini_ai.db_session", _fake_db),
+        ):
+            res = gemini_ai.copilot_chat("Help clean duplicates", previous_interaction_id="int_prev-1")
+            self.assertEqual(res["interaction_id"], "int_123")
+            self.assertEqual(captured["previous_interaction_id"], "int_prev-1")
+            self.assertEqual(captured["timeout"], gemini_ai.GEMINI_INTERACTION_TIMEOUT_SECONDS)
+            self.assertEqual(captured["generation_config"]["max_output_tokens"], 2048)
+
 
 if __name__ == "__main__":
     unittest.main()
