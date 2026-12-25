@@ -31,11 +31,20 @@ export const CopilotDrawer: React.FC<Props> = ({ open, onClose }) => {
   const [interactionId, setInteractionId] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const dialogRef = useDialogA11y(open, onClose);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (open) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      inputRef.current?.focus();
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (open) {
+      const reducedMotion =
+        typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      messagesEndRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
     }
   }, [open, messages, loading]);
 
@@ -47,6 +56,7 @@ export const CopilotDrawer: React.FC<Props> = ({ open, onClose }) => {
     setMessages((prev) => [...prev, { role: 'user', text: q }]);
     setInput('');
     setLoading(true);
+    inputRef.current?.focus();
     try {
       const res = await api.copilotChat(q, interactionId, 'gemini-4-argon');
       setInteractionId(res.interaction_id);
@@ -143,11 +153,13 @@ export const CopilotDrawer: React.FC<Props> = ({ open, onClose }) => {
             className="flex gap-2"
           >
             <input
+              ref={inputRef}
               aria-label="Ask Gemini Copilot"
+              readOnly={loading}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask Gemini about your duplicates, folders, or safety..."
-              className="flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus-visible:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
+              className="flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 read-only:opacity-60 focus-visible:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
             />
             <button
               type="submit"

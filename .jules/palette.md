@@ -11,3 +11,7 @@
 ## 2026-12-15 - Preserving Keyboard Focus Across Inline Confirmation Swaps
 **Learning:** Replacing a trigger button (`Send to Recycle Bin`) inline with a `Confirm`/`Cancel` group unmounts the focused element both when entering confirmation and when cancelling, dropping keyboard focus to `document.body`.
 **Action:** Pair inline destructive confirmation groups (`role="group"` + `Escape` to cancel) with refs on the non-destructive default (`Cancel`) and original trigger button so focus moves safely in both directions.
+
+## 2026-12-25 - Preserving Input Focus on CopilotDrawer Open & Message Send
+**Learning:** `useDialogA11y` focuses the drawer's first focusable control (the Close `X` button) on open, and disabling all Quick Prompt and Send buttons while `loading` is true drops keyboard focus to `document.body` whenever a user submits a prompt.
+**Action:** Auto-focus `inputRef` when `CopilotDrawer` opens, use `readOnly={loading}` on the chat input, and call `inputRef.current?.focus()` on send so focus stays inside the composer throughout async responses.
