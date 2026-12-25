@@ -121,6 +121,59 @@ class TestDedupBatchingAndBurst(unittest.TestCase):
         self.assertIn({"IMG_100.jpg", "IMG_100 (1).jpg"}, burst_members)
         self.assertIn({"SHOT_01.jpg", "SHOT_02.jpg"}, burst_members)
 
+    def test_visual_dedup_vectorized_bucket_clusters_high_bit_and_near_duplicates(self):
+        base_ph = 0xF000_0000_0000_0000
+        base_dh = 0x8000_0000_0000_0000
+        entries = []
+        # 24 distinct representatives sharing the same low 16-bit band so the n >= 16 NumPy path runs
+        for i in range(24):
+            # Items 0 and 1 share exact hashes; item 2 is within Hamming=2 of item 0;
+            # items 3..23 differ in upper bits by > max_distance so they remain singletons.
+            if i in (0, 1):
+                ph_val = base_ph
+                dh_val = base_dh
+            elif i == 2:
+                ph_val = base_ph ^ (0x3 << 16)
+                dh_val = base_dh ^ 0x1
+            else:
+                # Spread each bit of i across a full 0xff byte so every pair (i != j) differs by >= 8 bits
+                spread = sum((0xFF << (16 + b * 8)) for b in range(5) if (i >> b) & 1)
+                ph_val = spread
+                dh_val = spread
+            entries.append((
+                str(self.media_dir / f"v_{i}.jpg"),
+                str(self.media_dir),
+                f"v_{i}.jpg",
+                ".jpg",
+                "photo",
+                2000 + i,
+                1000.0 + i,
+                f"{ph_val:016x}",
+                f"{dh_val:016x}",
+                "active",
+            ))
+
+        with database.db_session() as conn:
+            conn.executemany(
+                "INSERT INTO media_files (path, folder, filename, ext, media_type, size, mtime, phash, dhash, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entries,
+            )
+
+        dedup.run_visual_dedup(max_distance=5)
+        self.assertEqual(dedup.dedup_progress.phase, "completed")
+
+        with database.db_session() as conn:
+            groups = conn.execute("SELECT id FROM duplicate_groups WHERE approach = 'visual'").fetchall()
+            self.assertEqual(len(groups), 1)
+            members = {
+                r["filename"]
+                for r in conn.execute(
+                    "SELECT m.filename FROM duplicate_group_members gm JOIN media_files m ON m.id = gm.file_id WHERE gm.group_id = ?",
+                    (groups[0]["id"],),
+                ).fetchall()
+            }
+        self.assertEqual(members, {"v_0.jpg", "v_1.jpg", "v_2.jpg"})
+
 
 if __name__ == "__main__":
     unittest.main()
